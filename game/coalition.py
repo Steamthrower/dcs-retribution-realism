@@ -90,6 +90,15 @@ class Coalition:
     def laser_code_registry(self) -> LaserCodeRegistry:
         return self.game.laser_code_registry
 
+    @property
+    def aircraft_purchases_allowed(self) -> bool:
+        """True if this coalition may gain aircraft by purchasing them."""
+        if self.player.is_blue:
+            return self.game.settings.allow_aircraft_purchases_player
+        if self.player.is_red:
+            return self.game.settings.allow_aircraft_purchases_opfor
+        return True
+
     def __getstate__(self) -> dict[str, Any]:
         state = self.__dict__.copy()
         # Avoid persisting any volatile types that can be deterministically
@@ -233,6 +242,9 @@ class Coalition:
             manage_front_line = True
             manage_aircraft = True
 
+        aircraft_purchases_allowed = self.aircraft_purchases_allowed
+        manage_aircraft = manage_aircraft and aircraft_purchases_allowed
+
         self.budget = ProcurementAi(
             self.game,
             self.player,
@@ -240,6 +252,7 @@ class Coalition:
             manage_runways,
             manage_front_line,
             manage_aircraft,
+            aircraft_purchases_allowed=aircraft_purchases_allowed,
         ).spend_budget(self.budget)
 
     def add_procurement_request(self, request: AircraftProcurementRequest) -> None:

@@ -24,7 +24,11 @@ from game.ato.flightplans.custom import CustomFlightPlan
 from game.ato.flighttype import FlightType
 from game.ato.flightwaypointtype import FlightWaypointType
 from game.dcs.aircrafttype import AircraftType
-from game.purchaseadapter import AircraftPurchaseAdapter, TransactionError
+from game.purchaseadapter import (
+    AIRCRAFT_PURCHASES_DISABLED_MESSAGE,
+    AircraftPurchaseAdapter,
+    TransactionError,
+)
 from game.server import EventStream
 from game.sim import GameUpdateEvents
 from game.squadrons import Pilot, Squadron
@@ -419,11 +423,15 @@ class SquadronDialog(QDialog):
         )
         can_buy = self.purchase_adapter.can_buy(self.squadron)
         self.buy_aircraft_button.setEnabled(can_buy)
-        self.buy_aircraft_button.setToolTip(
-            "Buy aircraft. Use Shift or Ctrl to buy 10 or 5 at once."
-            if can_buy
-            else "Cannot buy: insufficient budget, parking or squadron capacity."
-        )
+        if can_buy:
+            buy_tooltip = "Buy aircraft. Use Shift or Ctrl to buy 10 or 5 at once."
+        elif not self.purchase_adapter.purchases_allowed:
+            buy_tooltip = AIRCRAFT_PURCHASES_DISABLED_MESSAGE
+        else:
+            buy_tooltip = (
+                "Cannot buy: insufficient budget, parking or squadron capacity."
+            )
+        self.buy_aircraft_button.setToolTip(buy_tooltip)
         can_sell = self.purchase_adapter.can_sell_or_cancel(self.squadron)
         self.sell_aircraft_button.setEnabled(can_sell)
         self.sell_aircraft_button.setToolTip(

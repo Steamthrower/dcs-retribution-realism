@@ -39,6 +39,7 @@ class ProcurementAi:
         manage_runways: bool,
         manage_front_line: bool,
         manage_aircraft: bool,
+        aircraft_purchases_allowed: bool = True,
     ) -> None:
         self.game = game
         self.is_player = owner
@@ -47,6 +48,7 @@ class ProcurementAi:
         self.manage_runways = manage_runways
         self.manage_front_line = manage_front_line
         self.manage_aircraft = manage_aircraft
+        self.aircraft_purchases_allowed = aircraft_purchases_allowed
         self.threat_zones = self.game.threat_zone_for(self.is_player.opponent)
 
     def calculate_ground_unit_budget_share(self) -> float:
@@ -99,7 +101,13 @@ class ProcurementAi:
         if self.manage_runways:
             budget = self.repair_runways(budget)
         if self.manage_front_line:
-            armor_budget = budget * self.calculate_ground_unit_budget_share()
+            if self.aircraft_purchases_allowed:
+                ground_share = self.calculate_ground_unit_budget_share()
+            else:
+                # Aircraft can't be bought, so the whole budget goes to ground units
+                # rather than being saved for aircraft that will never be purchased.
+                ground_share = 1.0
+            armor_budget = budget * ground_share
             budget -= armor_budget
             budget += self.reinforce_front_line(armor_budget)
 

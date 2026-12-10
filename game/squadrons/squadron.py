@@ -437,6 +437,15 @@ class Squadron:
         self.pending_deliveries -= count
 
     def deliver_orders(self) -> None:
+        if (
+            self.pending_deliveries > 0
+            and not self.coalition.aircraft_purchases_allowed
+        ):
+            # Aircraft purchases are disabled for this side (for example the setting
+            # was turned off after the order was placed). Refund the order rather
+            # than delivering aircraft. Pending sales (negative orders) still go
+            # through below.
+            self.refund_orders()
         self.cancel_overflow_orders()
         self.purchased_aircraft += self.pending_deliveries
         self.owned_aircraft += self.pending_deliveries

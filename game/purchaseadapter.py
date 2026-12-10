@@ -11,6 +11,10 @@ from game.theater import ControlPoint, ParkingType
 
 ItemType = TypeVar("ItemType")
 
+AIRCRAFT_PURCHASES_DISABLED_MESSAGE = (
+    "Aircraft purchases are disabled for this side in the campaign settings."
+)
+
 
 class TransactionError(RuntimeError):
     def __init__(self, message: str) -> None:
@@ -98,7 +102,13 @@ class AircraftPurchaseAdapter(PurchaseAdapter[Squadron]):
     def current_quantity_of(self, item: Squadron) -> int:
         return item.owned_aircraft
 
+    @property
+    def purchases_allowed(self) -> bool:
+        return self.coalition.aircraft_purchases_allowed
+
     def can_buy(self, item: Squadron) -> bool:
+        if not self.purchases_allowed:
+            return False
         parking_type = ParkingType().from_squadron(item)
         unclaimed_parking = self.control_point.unclaimed_parking(parking_type)
         return (

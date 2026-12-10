@@ -667,6 +667,32 @@ class Settings:
             "If set, squadrons will not be able to buy more aircraft than the configured maximum."
         ),
     )
+    allow_aircraft_purchases_player: bool = boolean_option(
+        "Allow aircraft purchases (player)",
+        CAMPAIGN_MANAGEMENT_PAGE,
+        PILOTS_AND_SQUADRONS_SECTION,
+        default=True,
+        detail=(
+            "If unchecked, the player's side can never gain aircraft by purchasing "
+            "them, whether bought manually or by automated purchasing. The side "
+            "fights with the aircraft it started the campaign with and every "
+            "aircraft lost is gone for good. Moving squadrons between your own "
+            "bases still works, and pilot replenishment is not affected."
+        ),
+    )
+    allow_aircraft_purchases_opfor: bool = boolean_option(
+        "Allow aircraft purchases (OPFOR)",
+        CAMPAIGN_MANAGEMENT_PAGE,
+        PILOTS_AND_SQUADRONS_SECTION,
+        default=True,
+        detail=(
+            "If unchecked, OPFOR can never gain aircraft by purchasing them. OPFOR "
+            "fights with the aircraft it started the campaign with and every "
+            "aircraft lost is gone for good. Its budget is spent on runway repairs "
+            "and ground units instead. Moving squadrons between its own bases "
+            "still works, and pilot replenishment is not affected."
+        ),
+    )
 
     # HQ Automation
     automate_runway_repair: bool = boolean_option(

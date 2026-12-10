@@ -1,6 +1,7 @@
 # Retribution v1.6.0
 
 ## Features/Improvements
+* **[Campaign]** New "Allow aircraft purchases (player)" and "Allow aircraft purchases (OPFOR)" settings (Campaign Management > Pilots and Squadrons). Untick them for "one-life" campaigns where a side fights only with the aircraft it started with and losses are never replaced. Transfers between bases and pilot replenishment still work, and an AI side that can't buy aircraft spends its budget on ground units instead. Campaign files can set `allow_aircraft_purchases_player` / `allow_aircraft_purchases_opfor`.
 * **[Modding]** Added support for the CurrentHill Iran Military Assets pack: the Shahed-136 launcher, two IRGCN fast-attack craft, and a new `[CH] Iran 2020` faction, behind a New Game mods checkbox. (#886)
 * **[Kneeboard]** Use a light-grey daytime kneeboard background instead of near-white, to avoid glare under HDR / Auto-HDR while staying readable in daylight.
 * **[UX]** Hovering a friendly flight's route line on the map highlights it in yellow, and clicking it selects that flight's package (and the flight) in the ATO sidebar.

@@ -12,7 +12,10 @@ from PySide6.QtWidgets import (
 )
 
 from game.dcs.aircrafttype import AircraftType
-from game.purchaseadapter import AircraftPurchaseAdapter
+from game.purchaseadapter import (
+    AIRCRAFT_PURCHASES_DISABLED_MESSAGE,
+    AircraftPurchaseAdapter,
+)
 from game.squadrons import Squadron
 from game.theater import ControlPoint, ParkingType
 from qt_ui.models import GameModel
@@ -22,7 +25,9 @@ from qt_ui.windows.basemenu.UnitTransactionFrame import UnitTransactionFrame
 
 class QAircraftRecruitmentMenu(UnitTransactionFrame[Squadron]):
     def __init__(self, cp: ControlPoint, game_model: GameModel) -> None:
-        super().__init__(game_model, AircraftPurchaseAdapter(cp))
+        adapter = AircraftPurchaseAdapter(cp)
+        super().__init__(game_model, adapter)
+        self.aircraft_purchase_adapter = adapter
         self.cp = cp
         self.game_model = game_model
         self.purchase_groups = {}
@@ -60,6 +65,10 @@ class QAircraftRecruitmentMenu(UnitTransactionFrame[Squadron]):
         scroll.setWidgetResizable(True)
         scroll.setWidget(scroll_content)
         main_layout.addLayout(self.hangar_status)
+        if not self.aircraft_purchase_adapter.purchases_allowed:
+            main_layout.addWidget(
+                QLabel(f"<strong>{AIRCRAFT_PURCHASES_DISABLED_MESSAGE}</strong>")
+            )
         main_layout.addWidget(scroll)
 
         incoming = sorted(
@@ -80,6 +89,11 @@ class QAircraftRecruitmentMenu(UnitTransactionFrame[Squadron]):
             main_layout.addWidget(transfer_box)
 
         self.setLayout(main_layout)
+
+    def purchase_tooltip(self, is_enabled: bool) -> str:
+        if not self.aircraft_purchase_adapter.purchases_allowed:
+            return AIRCRAFT_PURCHASES_DISABLED_MESSAGE
+        return super().purchase_tooltip(is_enabled)
 
     def sell_tooltip(self, is_enabled: bool) -> str:
         if is_enabled:
