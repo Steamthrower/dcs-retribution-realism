@@ -17,6 +17,7 @@ from game.ato.package import Package
 from game.ato.traveltime import TotEstimator
 from game.profiling import logged_duration
 from game.settings.settings import FastForwardStopCondition
+from game.skipturnpenalty import skip_turn_penalty_applies
 from game.utils import meters
 from qt_ui.models import GameModel
 from qt_ui.simcontroller import SimController
@@ -164,6 +165,8 @@ class QTopPanel(QFrame):
         self.dialog.show()
 
     def passTurn(self):
+        if skip_turn_penalty_applies(self.game) and not self.confirm_skip_turn():
+            return
         with logged_duration("Skipping turn"):
             self.game.pass_turn(no_action=True)
             GameUpdateSignal.get_instance().updateGame(self.game)
@@ -191,6 +194,23 @@ class QTopPanel(QFrame):
         for package in packages:
             estimator = TotEstimator(package)
             package.time_over_target = estimator.earliest_tot()
+
+    def confirm_skip_turn(self) -> bool:
+        result = QMessageBox.question(
+            self,
+            "Skip turn?",
+            (
+                "Skip-turn penalty is ON.<br />"
+                "<br />"
+                "Skipping this turn will push your front lines back 30% and lose "
+                "20–30% of your front-line vehicles.<br />"
+                "<br />"
+                "Skip anyway?"
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return result == QMessageBox.StandardButton.Yes
 
     def confirm_no_client_launch(self) -> bool:
         result = QMessageBox.question(

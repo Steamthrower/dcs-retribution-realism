@@ -328,6 +328,14 @@ class Game:
             skipped: True if the turn was skipped.
         """
         self.message("End of turn #" + str(self.turn), "-" * 40)
+
+        # Optional realism penalty for passing a turn without flying. Applied before
+        # deliveries so that units arriving this turn are not lost to it.
+        from .skipturnpenalty import apply_skip_turn_penalty, skip_turn_penalty_applies
+
+        if skipped and skip_turn_penalty_applies(self):
+            apply_skip_turn_penalty(self, events)
+
         self.turn += 1
 
         # The coalition-specific turn finalization *must* happen before unit deliveries,

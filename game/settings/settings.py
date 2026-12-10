@@ -62,6 +62,7 @@ DIFFICULTY_PAGE = "Difficulty"
 AI_DIFFICULTY_SECTION = "AI Difficulty"
 MISSION_DIFFICULTY_SECTION = "Mission Difficulty"
 MISSION_RESTRICTIONS_SECTION = "Mission Restrictions"
+CAMPAIGN_DIFFICULTY_SECTION = "Campaign Difficulty"
 
 CAMPAIGN_MANAGEMENT_PAGE = "Campaign Management"
 
@@ -197,6 +198,21 @@ class Settings:
         section=MISSION_RESTRICTIONS_SECTION,
         choices={"Player preference": None, "Enforced on": True, "Enforced off": False},
         default=None,
+    )
+    # Campaign Difficulty
+    skip_turn_penalty: bool = boolean_option(
+        "Skip-turn penalty (realism)",
+        page=DIFFICULTY_PAGE,
+        section=CAMPAIGN_DIFFICULTY_SECTION,
+        default=False,
+        detail=(
+            "If checked, skipping a turn (Pass Turn without flying a mission) "
+            "lets the enemy keep fighting: every front line at a player base is "
+            "pushed 30% of the way back towards that base, and the base loses a "
+            "random 20-30% of its front-line vehicles. Reserve vehicles are not "
+            "affected. Income and deliveries still arrive as normal. A warning "
+            "is shown before the turn is skipped. The enemy is never penalised."
+        ),
     )
 
     # CAMPAIGN DOCTRINE

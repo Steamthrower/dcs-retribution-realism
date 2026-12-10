@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from dataclasses import dataclass
 from typing import Any, Iterator, List, TYPE_CHECKING, Tuple
@@ -136,6 +137,38 @@ class FrontLine(MissionTarget):
     def route_length(self) -> float:
         """The total distance of all segments"""
         return sum(i.length for i in self.segments)
+
+    @property
+    def drawn_route_progress(self) -> float:
+        """Distance along the route from the blue CP to the currently drawn position.
+
+        This can differ from `_blue_route_progress`, which is computed from the
+        current base strengths: the drawn position is only refreshed when
+        `update_position` is called, and base strength changes (such as the end of
+        turn recovery) happen after that.
+        """
+        best_distance = float("inf")
+        best_progress = 0.0
+        travelled = 0.0
+        for segment in self.segments:
+            length = segment.length
+            ax, ay = segment.point_a.x, segment.point_a.y
+            dx, dy = segment.point_b.x - ax, segment.point_b.y - ay
+            if length > 0:
+                t = ((self.position.x - ax) * dx + (self.position.y - ay) * dy) / (
+                    length * length
+                )
+                t = min(max(t, 0.0), 1.0)
+            else:
+                t = 0.0
+            off_route = math.hypot(
+                self.position.x - (ax + t * dx), self.position.y - (ay + t * dy)
+            )
+            if off_route < best_distance:
+                best_distance = off_route
+                best_progress = travelled + t * length
+            travelled += length
+        return best_progress
 
     @property
     def blue_forward_heading(self) -> Heading:
