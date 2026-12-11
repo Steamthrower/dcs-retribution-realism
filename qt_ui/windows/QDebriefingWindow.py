@@ -48,6 +48,14 @@ class LossGrid(QGridLayout):
         self.add_loss_rows(debriefing.ground_object_losses_by_type(player), lambda u: u)
         self.add_loss_rows(debriefing.scenery_losses_by_type(player), lambda u: u)
 
+        # "Non-combat aircraft losses don't count": forgiven AI losses, listed
+        # but not included in the counts above.
+        non_combat = debriefing.air_losses.non_combat_summary(player)
+        if non_combat:
+            label = QLabel("Non-combat losses (not counted): " + ", ".join(non_combat))
+            label.setWordWrap(True)
+            self.addWidget(label, self.rowCount(), 0, 1, 2)
+
         # TODO: Display dead ground object units and runways.
 
     def add_loss_rows(self, losses: Dict[T, int], make_name: Callable[[T], str]):

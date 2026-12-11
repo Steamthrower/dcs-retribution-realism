@@ -11,6 +11,8 @@ kill_events = {} -- killed units will be added via S_EVENT_KILL
 base_capture_events = {}
 destroyed_objects_positions = {} -- will be added via S_EVENT_DEAD event
 ammo_reports = {} -- limited precision munitions: unit name -> {DCS weapon type name -> count}
+hit_aircraft = {} -- aircraft hit by any weapon at least once (S_EVENT_HIT): unit name -> true
+parked_health = {} -- aircraft hit on the ground: unit name -> health about 1 s after the latest hit
 mission_ended = false
 dirty_state = false -- Track if state has changed and needs writing
 
@@ -49,6 +51,8 @@ function write_state()
         ["mission_ended"] = mission_ended,
         ["destroyed_objects_positions"] = destroyed_objects_positions,
         ["ammo_reports"] = ammo_reports,
+        ["hit_aircraft"] = hit_aircraft,
+        ["parked_health"] = parked_health,
     }
     local ok, write_error = pcall(function()
         fp:write(json:encode(game_state))
@@ -222,24 +226,115 @@ local function report_all_ammo()
     end
 end
 
+-- Aircraft hits. Two uses:
+-- * "Non-combat aircraft losses don't count": was this aircraft ever hit by a
+--   weapon (friendly fire too)? Only the first hit is recorded.
+-- * Parked aircraft: DCS often never reports wrecked uncontrolled aircraft as
+--   dead, so for an aircraft hit on the ground its health is read about 1 s
+--   later and Retribution treats health <= 1 as destroyed. Ported from DCS
+--   Liberation 11.0.0 (dcs_liberation.lua update_hit_points).
+-- S_EVENT_HIT fires for every bullet and fragment that hits anything, so
+-- everything that isn't a plane or helicopter returns straight away, and
+-- nothing is written or scheduled per hit beyond the first hit on an aircraft
+-- and one pending health check per aircraft on the ground.
+local HEALTH_CHECK_DELAY_SECONDS = 1 -- getLife() is sometimes stale at the moment of the hit
+local OBJECT_CATEGORY_UNIT = Object.Category.UNIT
+local UNIT_CATEGORY_AIRPLANE = Unit.Category.AIRPLANE
+local UNIT_CATEGORY_HELICOPTER = Unit.Category.HELICOPTER
+local health_check_pending = {} -- unit name -> true while a health check is scheduled
+local last_ground_hit_time = {} -- unit name -> mission time of its latest hit on the ground
+
+local function record_parked_health(name)
+    local health = 0 -- a wreck that has disappeared is destroyed
+    local unit = Unit.getByName(name)
+    if unit and unit:isExist() then
+        health = unit:getLife()
+    end
+    parked_health[name] = health
+    dirty_state = true
+end
+
+local function parked_health_check(name, time)
+    local settle_time = (last_ground_hit_time[name] or 0) + HEALTH_CHECK_DELAY_SECONDS
+    if settle_time > time then
+        -- Hit again since this check was scheduled: check once that hit settles.
+        return settle_time
+    end
+    health_check_pending[name] = nil
+    pcall(record_parked_health, name)
+    return nil
+end
+
+local function flush_parked_health_checks()
+    for name in pairs(health_check_pending) do
+        health_check_pending[name] = nil
+        pcall(record_parked_health, name)
+    end
+end
+
+local function on_hit(target)
+    -- Current DCS returns the object category and the unit category together.
+    local object_category, unit_category = target:getCategory()
+    if object_category ~= OBJECT_CATEGORY_UNIT then
+        return
+    end
+    if unit_category ~= UNIT_CATEGORY_AIRPLANE and unit_category ~= UNIT_CATEGORY_HELICOPTER then
+        return
+    end
+    local name = target:getName()
+    if not name then
+        return
+    end
+    if not hit_aircraft[name] then
+        hit_aircraft[name] = true
+        dirty_state = true
+    end
+    if target:inAir() then
+        return
+    end
+    local now = timer.getTime()
+    last_ground_hit_time[name] = now
+    if not health_check_pending[name] then
+        health_check_pending[name] = true
+        timer.scheduleFunction(parked_health_check, name, now + HEALTH_CHECK_DELAY_SECONDS)
+    end
+end
+
+local EVENT_HIT = world.event.S_EVENT_HIT
+local EVENT_CRASH = world.event.S_EVENT_CRASH
+local EVENT_UNIT_LOST = world.event.S_EVENT_UNIT_LOST
+local EVENT_KILL = world.event.S_EVENT_KILL
+local EVENT_DEAD = world.event.S_EVENT_DEAD
+local EVENT_LAND = world.event.S_EVENT_LAND
+local EVENT_MISSION_END = world.event.S_EVENT_MISSION_END
+
 activeWeapons = {}
 local function onEvent(event)
-    if event.id == world.event.S_EVENT_CRASH and event.initiator then
+    local id = event.id
+    if id == EVENT_HIT then
+        local target = event.target
+        if target and target.getCategory then
+            pcall(on_hit, target)
+        end
+        return
+    end
+
+    if id == EVENT_CRASH and event.initiator then
         crash_events[#crash_events + 1] = event.initiator.getName(event.initiator)
         dirty_state = true
     end
    
-    if event.id == world.event.S_EVENT_UNIT_LOST and event.initiator then
+    if id == EVENT_UNIT_LOST and event.initiator then
         unit_lost_events[#unit_lost_events + 1] = event.initiator.getName(event.initiator)
         dirty_state = true
     end
 	
-	if event.id == world.event.S_EVENT_KILL and event.target then
+	if id == EVENT_KILL and event.target then
         kill_events[#kill_events + 1] = event.target.getName(event.target)
         dirty_state = true
     end
 
-    if event.id == world.event.S_EVENT_DEAD and event.initiator and event.initiator.getName then
+    if id == EVENT_DEAD and event.initiator and event.initiator.getName then
         dead_events[#dead_events + 1] = event.initiator.getName(event.initiator)
         local position = event.initiator.getPosition(event.initiator)
         local destruction = {}
@@ -257,12 +352,13 @@ local function onEvent(event)
         dirty_state = true
     end
 
-    if event.id == world.event.S_EVENT_LAND and event.initiator then
+    if id == EVENT_LAND and event.initiator then
         report_ammo(event.initiator)
     end
 
-    if event.id == world.event.S_EVENT_MISSION_END then
+    if id == EVENT_MISSION_END then
         pcall(report_all_ammo)
+        flush_parked_health_checks()
         mission_ended = true
         dirty_state = true
         if pcall(write_state) then

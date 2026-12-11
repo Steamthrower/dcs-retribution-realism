@@ -105,10 +105,16 @@ def munitions_debrief(
     loaded_by_unit: dict[str, dict[str, int]] = getattr(
         unit_map, "munitions_loaded", {}
     )
-    killed = set(debriefing.state_data.killed_aircraft)
+    # Combat losses only, including aircraft wrecked on the ground by damage. A
+    # forgiven non-combat loss returns its weapons along with the aircraft.
+    killed = debriefing.combat_killed_aircraft
+    forgiven = debriefing.forgiven_aircraft
     reports = debriefing.state_data.ammo_reports
 
     for unit_name, loaded in loaded_by_unit.items():
+        if unit_name in forgiven:
+            result.returned.update(loaded)
+            continue
         if unit_name in killed:
             result.expended.update(loaded)
             result.lost_with_aircraft.update(loaded)

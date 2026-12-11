@@ -215,6 +215,21 @@ class Settings:
             "is shown before the turn is skipped. The enemy is never penalised."
         ),
     )
+    forgive_non_combat_aircraft_losses: bool = boolean_option(
+        "Non-combat aircraft losses don't count",
+        page=DIFFICULTY_PAGE,
+        section=CAMPAIGN_DIFFICULTY_SECTION,
+        default=False,
+        detail=(
+            "If checked, an AI aircraft lost without ever being hit by a weapon "
+            "and without a kill being credited (landing crash, collision, "
+            "terrain, fuel, undamaged ejection) is not counted: the aircraft "
+            "returns to its squadron and the pilot survives. An aircraft hit at "
+            "any point in the mission, including by friendly fire, still counts "
+            "however it is finally lost. Human-flown aircraft always count. "
+            "Applies to both sides."
+        ),
+    )
     # Limited precision munitions
     limited_precision_munitions: bool = boolean_option(
         "Limited precision munitions (player only)",

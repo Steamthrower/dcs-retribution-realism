@@ -59,6 +59,14 @@ class MissionResultsProcessor:
                 self.record_carcasses(debriefing)
 
     def commit_air_losses(self, debriefing: Debriefing) -> None:
+        # Forgiven non-combat losses ("Non-combat aircraft losses don't count")
+        # are not in air_losses.losses: the aircraft stays in its squadron, the
+        # pilot survives and the squadron's destroyed count is unchanged.
+        for forgiven in debriefing.air_losses.non_combat:
+            logging.info(
+                f"{forgiven.flight.unit_type} from {forgiven.flight.squadron} lost "
+                "without a weapon hit or kill credit; not counted"
+            )
         for loss in debriefing.air_losses.losses:
             if loss.pilot is not None and (
                 not loss.pilot.player

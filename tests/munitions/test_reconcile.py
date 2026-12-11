@@ -48,12 +48,16 @@ def _debriefing(
     reports: Optional[dict[str, dict[str, int]]] = None,
     sim_losses: Optional[list[Any]] = None,
     spawned: Optional[dict[str, Any]] = None,
+    forgiven: Optional[list[str]] = None,
 ) -> Any:
     return SimpleNamespace(
         unit_map=SimpleNamespace(munitions_loaded=loaded, aircraft=spawned or {}),
         state_data=SimpleNamespace(
-            killed_aircraft=killed or [], ammo_reports=reports or {}
+            killed_aircraft=(killed or []) + (forgiven or []),
+            ammo_reports=reports or {},
         ),
+        combat_killed_aircraft=set(killed or []),
+        forgiven_aircraft=set(forgiven or []),
         air_losses=SimpleNamespace(player=sim_losses or []),
         munitions=None,
     )
@@ -94,6 +98,20 @@ def test_unreported_aircraft_keep_their_munitions() -> None:
     assert result.returned == Counter({"GBU-12": 4})
     # No flight in this fake unit map, so the unit name is used.
     assert result.not_reported == Counter({"Uzi 1-1": 1})
+
+
+def test_forgiven_non_combat_loss_returns_its_munitions() -> None:
+    # Crashed with no weapon hit and no kill credit, with "Non-combat aircraft
+    # losses don't count" on: the weapons come back with the aircraft.
+    debriefing = _debriefing(
+        {"Uzi 1-1": {"AGM-65D": 6}, "Uzi 1-2": {"GBU-12": 2}},
+        killed=["Uzi 1-2"],
+        forgiven=["Uzi 1-1"],
+    )
+    result = munitions_debrief(debriefing, _catalog())
+    assert result.returned == Counter({"AGM-65D": 6})
+    assert result.lost_with_aircraft == Counter({"GBU-12": 2})
+    assert not result.not_reported
 
 
 def test_unmatched_munitions_count_as_used_and_list_dcs_names() -> None:
