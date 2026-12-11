@@ -27,6 +27,8 @@ class PlanAntiShip(PackagePlanningTask[NavalGroundObject]):
         super().apply_effects(state)
 
     def propose_flights(self) -> None:
+        # The ESCORT sizes are placeholders: PackageFulfiller merges them into one
+        # escort sized to the package (2 fighters per 4 attack aircraft).
         size = self.get_flight_size()
         if self.target.max_detection_range() > meters(0):
             size = 4  # attempt to saturate ship's air-defences

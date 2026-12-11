@@ -32,5 +32,7 @@ class PlanCas(PackagePlanningTask[FrontLine]):
     def propose_flights(self) -> None:
         size = self.get_flight_size()
         self.propose_flight(FlightType.CAS, size)
+        # The TARCAP size is a placeholder: PackageFulfiller sizes it to the
+        # package (2 fighters per 4 attack aircraft).
         self.propose_flight(FlightType.TARCAP, 2, EscortType.AirToAir)
         self.propose_flight(FlightType.SEAD_SWEEP, 2)

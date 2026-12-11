@@ -127,6 +127,8 @@ class PackagePlanningTask(TheaterCommanderTask, Generic[MissionTargetT]):
 
     def propose_common_escorts(self) -> None:
         self.propose_flight(FlightType.SEAD_ESCORT, 2, EscortType.Sead)
+        # The ESCORT size is a placeholder: PackageFulfiller sizes it to the
+        # package (2 fighters per 4 attack aircraft).
         self.propose_flight(FlightType.ESCORT, 2, EscortType.AirToAir)
         self.propose_flight(FlightType.SEAD_SWEEP, 2, EscortType.Sead)
 

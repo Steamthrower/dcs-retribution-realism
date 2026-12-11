@@ -47,6 +47,11 @@ from game.ato.flightplans.theaterrefueling import TheaterRefuelingFlightPlan
 from game.missiongenerator.missiondata import MissionData
 from game.utils import nautical_miles, knots, feet
 
+#: Rules of engagement for AI air-to-ground flights: "Priority Designated" in the
+#: mission editor. They go for their tasked ground target first but may engage
+#: enemy aircraft they detect (e.g. an Su-24M firing its R-60s at an interceptor).
+AIR_TO_GROUND_ROE = OptROE.Values.OpenFireWeaponFree
+
 
 class AircraftBehavior:
     def __init__(self, task: FlightType, mission_data: MissionData) -> None:
@@ -220,7 +225,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=OptROE.Values.OpenFire,
+            roe=AIR_TO_GROUND_ROE,
             rtb_winchester=OptRTBOnOutOfAmmo.Values.Unguided,
             restrict_jettison=True,
         )
@@ -231,7 +236,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=OptROE.Values.OpenFire,
+            roe=AIR_TO_GROUND_ROE,
             rtb_winchester=OptRTBOnOutOfAmmo.Values.All,
             restrict_jettison=True,
         )
@@ -249,7 +254,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=OptROE.Values.OpenFire,
+            roe=AIR_TO_GROUND_ROE,
             rtb_winchester=OptRTBOnOutOfAmmo.Values.All,
             restrict_jettison=True,
             mission_uses_gun=False,
@@ -265,7 +270,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=OptROE.Values.OpenFire,
+            roe=AIR_TO_GROUND_ROE,
             # Guided includes ARMs and TALDs (among other things, but those are the useful
             # weapons for SEAD).
             rtb_winchester=OptRTBOnOutOfAmmo.Values.Guided,
@@ -279,7 +284,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=OptROE.Values.OpenFire,
+            roe=AIR_TO_GROUND_ROE,
             restrict_jettison=True,
             mission_uses_gun=False,
         )
@@ -290,7 +295,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=OptROE.Values.OpenFire,
+            roe=AIR_TO_GROUND_ROE,
             restrict_jettison=True,
             mission_uses_gun=False,
         )
@@ -301,7 +306,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=OptROE.Values.OpenFire,
+            roe=AIR_TO_GROUND_ROE,
             restrict_jettison=True,
             mission_uses_gun=False,
         )
@@ -312,7 +317,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=OptROE.Values.OpenFire,
+            roe=AIR_TO_GROUND_ROE,
             restrict_jettison=True,
         )
 
@@ -457,7 +462,7 @@ class AircraftBehavior:
         self.configure_behavior(
             flight,
             group,
-            roe=OptROE.Values.OpenFire,
+            roe=AIR_TO_GROUND_ROE,
             # Guided includes ARMs and TALDs (among other things, but those are the useful
             # weapons for SEAD).
             rtb_winchester=OptRTBOnOutOfAmmo.Values.Guided,

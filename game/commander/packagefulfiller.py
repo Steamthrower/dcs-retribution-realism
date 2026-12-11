@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections import defaultdict
 from datetime import datetime
 from typing import Dict, Iterable, Optional, Set, TYPE_CHECKING
@@ -24,6 +25,51 @@ from game.threatzones import ThreatZones
 if TYPE_CHECKING:
     from game.ato import Flight
     from game.coalition import Coalition
+
+
+#: Fighter and support flights. Every other flight in a package (attack, SEAD,
+#: SEAD escort, SEAD sweep...) needs fighter cover and counts when sizing the
+#: package's air-to-air escort.
+NON_ATTACK_TASKS = frozenset(
+    {
+        FlightType.ESCORT,
+        FlightType.TARCAP,
+        FlightType.BARCAP,
+        FlightType.SWEEP,
+        FlightType.INTERCEPTION,
+        FlightType.REFUELING,
+        FlightType.AEWC,
+    }
+)
+
+#: A DCS flight holds at most four aircraft.
+MAX_ESCORT_FLIGHT_SIZE = 4
+
+#: The smallest air-to-air escort worth sending.
+MIN_ESCORT_AIRCRAFT = 2
+
+
+def escort_aircraft_needed(attack_aircraft: int) -> int:
+    """Air-to-air escort aircraft for a package: 2 per 4 attackers, at least 2."""
+    return max(MIN_ESCORT_AIRCRAFT, 2 * math.ceil(attack_aircraft / 4))
+
+
+def escort_flight_sizes(aircraft: int) -> list[int]:
+    """Splits an escort into flights of at most four (6 -> [4, 2])."""
+    sizes = []
+    while aircraft > 0:
+        size = min(MAX_ESCORT_FLIGHT_SIZE, aircraft)
+        sizes.append(size)
+        aircraft -= size
+    return sizes
+
+
+def attack_aircraft_count(package: Package) -> int:
+    """Aircraft in the package that need fighter cover (all but fighters,
+    tankers and AEW&C)."""
+    return sum(
+        f.count for f in package.flights if f.flight_type not in NON_ATTACK_TASKS
+    )
 
 
 class PackageFulfiller:
@@ -152,11 +198,22 @@ class PackageFulfiller:
             f"capable of: {missing_types_str}"
         )
 
-    def check_needed_escorts(self, builder: PackageBuilder) -> Dict[EscortType, bool]:
+    def check_needed_escorts(
+        self, builder: PackageBuilder, check_air_threats: bool = False
+    ) -> Dict[EscortType, bool]:
+        """Which escort types the package's route needs.
+
+        Air-to-air escorts are planned for every attack package regardless of
+        threat (see plan_air_to_air_escorts), so the enemy air threat is only
+        checked when asked for (helicopter air assaults).
+        """
         threats = defaultdict(bool)
         for flight in builder.package.flights:
-            if self.threat_zones.waypoints_threatened_by_aircraft(
-                flight.flight_plan.escorted_waypoints()
+            if (
+                check_air_threats
+                and self.threat_zones.waypoints_threatened_by_aircraft(
+                    flight.flight_plan.escorted_waypoints()
+                )
             ):
                 threats[EscortType.AirToAir] = True
             if self.threat_zones.waypoints_threatened_by_radar_sam(
@@ -165,9 +222,10 @@ class PackageFulfiller:
                 threats[EscortType.Sead] = True
         return threats
 
-    def can_plan_escort(self, type: EscortType) -> bool:
+    def can_plan_escort(self, escort: ProposedFlight) -> bool:
+        type = escort.escort_type
         if type == EscortType.AirToAir:
-            return self.air_wing_can_plan(FlightType.ESCORT)
+            return self.air_wing_can_plan(escort.task)
         elif type == EscortType.Sead:
             for task in [
                 FlightType.SEAD,
@@ -179,6 +237,70 @@ class PackageFulfiller:
         elif type == EscortType.Refuel:
             return self.air_wing_can_plan(FlightType.REFUELING)
         return False
+
+    def plan_air_to_air_escorts(
+        self,
+        mission: ProposedMission,
+        task: FlightType,
+        builder: PackageBuilder,
+        purchase_multiplier: int,
+    ) -> int:
+        """Plans the package's fighter escort (ESCORT, or TARCAP for CAS).
+
+        Always planned, whatever the threat: 2 fighters per 4 attack aircraft
+        (at least 2), split into flights of up to four. When fewer fighters are
+        free, as many as are free are planned (each flight shrinks down to a
+        2-ship), and the package flies with what it got rather than being
+        scrubbed. The shortfall is ordered so the AI buys more fighters.
+
+        Returns the number of escort aircraft planned.
+        """
+        color = "Blue" if self.is_player else "Red"
+        if not self.air_wing_can_plan(task):
+            # No squadron can ever fly this task, so there's nothing to buy for.
+            logging.info(
+                f"{color}: no squadron can fly {task.value} for "
+                f"{mission.location.name}, planning without escort"
+            )
+            return 0
+
+        wanted = escort_aircraft_needed(attack_aircraft_count(builder.package))
+        planned = 0
+        for size in escort_flight_sizes(wanted):
+            got = self._plan_largest_escort_flight(task, size, builder)
+            if not got:
+                break
+            planned += got
+
+        shortfall = wanted - planned
+        if shortfall > 0:
+            pf = builder.package.primary_flight
+            logging.info(
+                f"{color}: no escort fighters available for {shortfall} of "
+                f"{wanted} {task.value} aircraft for {mission.location.name}"
+                + (", planning without escort" if not planned else "")
+            )
+            self.add_procurement_request(
+                AircraftProcurementRequest(
+                    near=mission.location,
+                    task_capability=task,
+                    number=shortfall * purchase_multiplier,
+                    heli=pf.is_helo if pf else False,
+                )
+            )
+        return planned
+
+    @staticmethod
+    def _plan_largest_escort_flight(
+        task: FlightType, size: int, builder: PackageBuilder
+    ) -> int:
+        """Plans one escort flight of up to `size`, shrinking to a 2-ship if
+        needed. Returns the flight's size, or 0 if none could be planned."""
+        for count in range(size, MIN_ESCORT_AIRCRAFT - 1, -1):
+            flight = ProposedFlight(task, count, EscortType.AirToAir)
+            if builder.plan_flight(flight, ignore_range=False):
+                return count
+        return 0
 
     def plan_mission(
         self,
@@ -253,26 +375,43 @@ class PackageFulfiller:
             with tracer.trace("Flight plan population"):
                 flight.recreate_flight_plan()
 
-        needed_escorts = self.check_needed_escorts(builder)
+        # Helicopter air assaults keep the old rule: a fighter escort only when the
+        # route is threatened by enemy aircraft. Every other package always gets
+        # one, sized to the package (all its air-to-air escorts are planned as one)
+        # once every other flight is in, so the SEAD flights count too.
+        air_assault = any(f.task is FlightType.AIR_ASSAULT for f in mission.flights)
+        needed_escorts = self.check_needed_escorts(
+            builder, check_air_threats=air_assault
+        )
+        fighter_escort_task: Optional[FlightType] = None
         for escort in escorts:
             # This list was generated from the not None set, so this should be
             # impossible.
             assert escort.escort_type is not None
-            if needed_escorts[escort.escort_type] and self.can_plan_escort(
-                escort.escort_type
-            ):
+            if escort.escort_type is EscortType.AirToAir and not air_assault:
+                if fighter_escort_task is None:
+                    fighter_escort_task = escort.task
+                continue
+            if needed_escorts[escort.escort_type] and self.can_plan_escort(escort):
                 with tracer.trace("Flight planning"):
                     self.plan_flight(
                         mission, escort, builder, missing_types, purchase_multiplier
                     )
 
-        # Check again for unavailable aircraft. If the escort was required and
-        # none were found, scrub the mission.
+        # Check again for unavailable aircraft. If a SEAD escort (or an air
+        # assault's escort) was required and none were found, scrub the mission.
+        # Air-to-air escorts never scrub it.
         if missing_types:
             self.scrub_mission_missing_aircraft(
                 mission, builder, missing_types, escorts, purchase_multiplier
             )
             return None
+
+        if fighter_escort_task is not None:
+            with tracer.trace("Flight planning"):
+                self.plan_air_to_air_escorts(
+                    mission, fighter_escort_task, builder, purchase_multiplier
+                )
 
         package = builder.build()
         # Add flight plans for escorts.
