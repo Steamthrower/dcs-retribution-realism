@@ -27,14 +27,32 @@ class CombatGroupRole(Enum):
     INFANTRY = 7
     ATGM = 8
     RECON = 9
+    # Gun air defence (class AAA). Added after the others so saved values keep
+    # their numbers: front-line plans are pickled into saves.
+    AAA = 10
 
+
+# Air-defence roles: one vehicle per group, placed relative to the armour (see
+# FlotGenerator._generate_groups) rather than at a fixed distance.
+AIR_DEFENCE_ROLES = (CombatGroupRole.AAA, CombatGroupRole.SHORAD)
+
+# AAA spawns this far (m) behind the armour group it protects.
+AAA_DISTANCE_BEHIND_ARMOR = (200, 500)
+# SHORAD spawns this far (m) behind the AAA group it follows: never more than
+# 1.5 km.
+SHORAD_DISTANCE_BEHIND_AAA = (500, 1500)
 
 DISTANCE_FROM_FRONTLINE = {
     CombatGroupRole.TANK: (2200, 3200),
     CombatGroupRole.APC: (2700, 3700),
     CombatGroupRole.IFV: (2700, 3700),
     CombatGroupRole.ARTILLERY: (16000, 18000),
-    CombatGroupRole.SHORAD: (5000, 8000),
+    # AAA/SHORAD are normally placed behind real armour groups; these bands are
+    # only the fallback when a side has no armour to anchor to. AAA = tank band
+    # plus AAA_DISTANCE_BEHIND_ARMOR; SHORAD = AAA band plus
+    # SHORAD_DISTANCE_BEHIND_AAA.
+    CombatGroupRole.AAA: (2400, 3700),
+    CombatGroupRole.SHORAD: (2900, 5200),
     CombatGroupRole.LOGI: (18000, 20000),
     CombatGroupRole.INFANTRY: (2800, 3300),
     CombatGroupRole.ATGM: (5200, 6200),
@@ -191,7 +209,10 @@ class GroundPlanner:
             elif unit_class is UnitClass.ATGM:
                 collection = self.atgm_group
                 role = CombatGroupRole.ATGM
-            elif unit_class in [UnitClass.SHORAD, UnitClass.AAA]:
+            elif unit_class is UnitClass.AAA:
+                collection = self.shorad_groups
+                role = CombatGroupRole.AAA
+            elif unit_class is UnitClass.SHORAD:
                 collection = self.shorad_groups
                 role = CombatGroupRole.SHORAD
             elif unit_class is UnitClass.RECON:
@@ -226,7 +247,7 @@ class GroundPlanner:
                         )
                         frontline_stance = CombatStance.DEFENSIVE
                     group_size_choice = GROUP_SIZES_BY_COMBAT_STANCE[frontline_stance]
-                    if role == CombatGroupRole.SHORAD:
+                    if role in AIR_DEFENCE_ROLES:
                         count = 1
                     else:
                         choices = [s for s in group_size_choice if s <= available]

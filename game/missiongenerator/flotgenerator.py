@@ -33,9 +33,12 @@ from game.data.units import UnitClass
 from game.dcs.aircrafttype import AircraftType
 from game.dcs.groundunittype import GroundUnitType
 from game.ground_forces.ai_ground_planner import (
+    AAA_DISTANCE_BEHIND_ARMOR,
+    AIR_DEFENCE_ROLES,
     CombatGroup,
     CombatGroupRole,
     DISTANCE_FROM_FRONTLINE,
+    SHORAD_DISTANCE_BEHIND_AAA,
 )
 from game.ground_forces.combat_stance import CombatStance
 from game.naming import namegen
@@ -69,6 +72,35 @@ RANDOM_OFFSET_ATTACK = 250
 
 INFANTRY_GROUP_SIZE = 5
 
+# Max sideways spread (m) of air defence behind its anchor, so several units
+# behind one anchor don't stack on top of each other.
+AIR_DEFENCE_LATERAL_JITTER = 150
+
+# Armour that air defence is placed behind and follows, in order of preference:
+# the first role a side has any groups of is used.
+AIR_DEFENCE_ANCHOR_ROLES = (
+    CombatGroupRole.TANK,
+    CombatGroupRole.IFV,
+    CombatGroupRole.RECON,
+    CombatGroupRole.APC,
+)
+
+# A recorded advance route: the reform hold time, then each waypoint after the
+# spawn point (reform point first) with its move formation. Excludes the morale
+# fall-back waypoint.
+AdvanceRoute = Tuple[timedelta, List[Tuple[Point, PointAction]]]
+
+
+def normalise_legacy_air_defence_role(group: CombatGroup) -> None:
+    """Saves made before CombatGroupRole.AAA existed label gun air defence as
+    SHORAD. Relabel those so the first mission from an old save places them
+    like new ones."""
+    if (
+        group.role == CombatGroupRole.SHORAD
+        and group.unit_type.unit_class is UnitClass.AAA
+    ):
+        group.role = CombatGroupRole.AAA
+
 
 class FlotGenerator:
     def __init__(
@@ -94,6 +126,17 @@ class FlotGenerator:
         self.unit_map = unit_map
         self.radio_registry = radio_registry
         self.mission_data = mission_data
+        # Air-defence placement uses its own RNG so it doesn't change the random
+        # rolls (and so the positions and orders) of every other unit.
+        self._air_defence_rng = random.Random()
+        # Air-defence group id -> (anchor group id, offset from anchor spawn).
+        self._air_defence_anchors: dict[int, Tuple[int, Vector2]] = {}
+        # Group id -> advance route, for air defence to follow.
+        self._advance_routes: dict[int, AdvanceRoute] = {}
+        # Group id -> reform hold time given by _set_reform_waypoint.
+        self._reform_holds: dict[int, timedelta] = {}
+        # Group id -> morale trigger that makes it (and what follows it) fall back.
+        self._morale_triggers: dict[int, TriggerOnce] = {}
 
     def generate(self) -> None:
         position = FrontLineConflictDescription.frontline_position(
@@ -330,6 +373,15 @@ class FlotGenerator:
         hold = ControlledTask(Hold())
         hold.stop_after_duration(hold_duration.seconds)
         rp.add_task(hold)
+        self._reform_holds[dcs_group.id] = hold_duration
+
+    def _record_advance_route(self, dcs_group: VehicleGroup) -> None:
+        """Remember the group's waypoints so far (reform point onwards), before any
+        morale fall-back waypoint is added, for air defence to follow."""
+        self._advance_routes[dcs_group.id] = (
+            self._reform_holds.get(dcs_group.id, timedelta()),
+            [(p.position, p.action) for p in dcs_group.points[1:]],
+        )
 
     def _plan_artillery_action(
         self,
@@ -488,6 +540,7 @@ class FlotGenerator:
                 dcs_group.add_waypoint(attack_point)
 
         if stance != CombatStance.RETREAT:
+            self._record_advance_route(dcs_group)
             self.add_morale_trigger(dcs_group, forward_heading)
             return True
         return False
@@ -527,9 +580,65 @@ class FlotGenerator:
             dcs_group.add_waypoint(attack_point, self.wpt_pointaction)
 
         if stance != CombatStance.RETREAT:
+            self._record_advance_route(dcs_group)
             self.add_morale_trigger(dcs_group, forward_heading)
             return True
         return False
+
+    def _plan_air_defence_action(
+        self,
+        dcs_group: VehicleGroup,
+        forward_heading: Heading,
+    ) -> None:
+        """Make an AAA/SHORAD group follow the group it was placed behind.
+
+        Copies the anchor's advance route point for point, shifted by the offset
+        the air defence spawned at, with the same reform hold time so it never
+        sets off before (and gets ahead of) its anchor. Then links it to the
+        anchor's morale trigger so it falls back when the anchor does.
+        Called after the anchor's own orders have been planned.
+        """
+        anchor = self._air_defence_anchors.get(dcs_group.id)
+        if anchor is None:
+            return  # No armour to follow: holds where it spawned.
+        anchor_id, offset = anchor
+
+        route = self._advance_routes.get(anchor_id)
+        if route is not None:
+            hold_duration, points = route
+            self._set_reform_waypoint(dcs_group, forward_heading, hold_duration)
+            # points[0] is the anchor's reform point; ours was just added.
+            for position, action in points[1:]:
+                dcs_group.add_waypoint(self._on_land(position + offset), action)
+            self._record_advance_route(dcs_group)
+
+        trigger = self._morale_triggers.get(anchor_id)
+        if trigger is not None:
+            task_index = self._add_fallback_route(dcs_group, forward_heading)
+            trigger.add_action(AITaskPush(dcs_group.id, task_index))
+            # Anything following this group falls back on the same trigger.
+            self._morale_triggers[dcs_group.id] = trigger
+
+    def _add_retreat_waypoints(
+        self,
+        dcs_group: VehicleGroup,
+        forward_heading: Heading,
+        from_cp: ControlPoint,
+    ) -> None:
+        # In retreat mode, the units will fall back
+        # If the allied base is close enough, the units will even regroup there
+        if (
+            from_cp.position.distance_to_point(dcs_group.points[0].position)
+            <= RETREAT_DISTANCE
+        ):
+            retreat_point = from_cp.position.random_point_within(500, 250)
+        else:
+            retreat_point = self.find_retreat_point(dcs_group, forward_heading)
+        reposition_point = retreat_point.point_from_heading(
+            forward_heading.degrees, 10
+        )  # Another point to make the unit face the enemy
+        dcs_group.add_waypoint(retreat_point, self.wpt_pointaction)
+        dcs_group.add_waypoint(reposition_point, self.wpt_pointaction)
 
     def plan_action_for_groups(
         self,
@@ -543,7 +652,13 @@ class FlotGenerator:
         if not self.game.settings.perf_moving_units:
             return
 
+        air_defence: List[Tuple[VehicleGroup, CombatGroup]] = []
         for dcs_group, group in ally_groups:
+            if group.role in AIR_DEFENCE_ROLES:
+                # Planned after everything else: they follow the armour's orders.
+                air_defence.append((dcs_group, group))
+                continue
+
             if group.role == CombatGroupRole.ARTILLERY:
                 if self.game.settings.perf_artillery:
                     target = self.get_artillery_target_in_range(
@@ -563,20 +678,15 @@ class FlotGenerator:
                 self._plan_apc_atgm_action(stance, dcs_group, forward_heading, to_cp)
 
             if stance == CombatStance.RETREAT:
-                # In retreat mode, the units will fall back
-                # If the allied base is close enough, the units will even regroup there
-                if (
-                    from_cp.position.distance_to_point(dcs_group.points[0].position)
-                    <= RETREAT_DISTANCE
-                ):
-                    retreat_point = from_cp.position.random_point_within(500, 250)
-                else:
-                    retreat_point = self.find_retreat_point(dcs_group, forward_heading)
-                reposition_point = retreat_point.point_from_heading(
-                    forward_heading.degrees, 10
-                )  # Another point to make the unit face the enemy
-                dcs_group.add_waypoint(retreat_point, self.wpt_pointaction)
-                dcs_group.add_waypoint(reposition_point, self.wpt_pointaction)
+                self._add_retreat_waypoints(dcs_group, forward_heading, from_cp)
+
+        # AAA before SHORAD: SHORAD follows the AAA's (already planned) route.
+        air_defence.sort(key=lambda pair: pair[1].role != CombatGroupRole.AAA)
+        for dcs_group, group in air_defence:
+            if stance == CombatStance.RETREAT:
+                self._add_retreat_waypoints(dcs_group, forward_heading, from_cp)
+            else:
+                self._plan_air_defence_action(dcs_group, forward_heading)
 
     def add_morale_trigger(
         self, dcs_group: VehicleGroup, forward_heading: Heading
@@ -588,13 +698,33 @@ class FlotGenerator:
         if len(dcs_group.units) == 1:
             return
 
-        # Units should hold position on last waypoint
-        dcs_group.points[len(dcs_group.points) - 1].tasks.append(Hold())
-
         # Force unit heading
         for unit in dcs_group.units:
             unit.heading = forward_heading.degrees
         dcs_group.manualHeading = True
+
+        task_index = self._add_fallback_route(dcs_group, forward_heading)
+
+        # Create trigger
+        fallback = TriggerOnce(Event.NoEvent, "Morale manager #" + str(dcs_group.id))
+
+        # Usually more than 50% casualties = RETREAT
+        fallback.add_condition(GroupLifeLess(dcs_group.id, random.randint(51, 76)))
+
+        # Do retreat to the configured retreat waypoint
+        fallback.add_action(AITaskPush(dcs_group.id, task_index))
+
+        self.mission.triggerrules.triggers.append(fallback)
+        self._morale_triggers[dcs_group.id] = fallback
+
+    def _add_fallback_route(
+        self, dcs_group: VehicleGroup, forward_heading: Heading
+    ) -> int:
+        """Add a hold on the last waypoint, a fall-back waypoint behind the spawn
+        point, and a disabled 'go to fall-back' task for a trigger to push.
+        Returns the task's index for AITaskPush."""
+        # Units should hold position on last waypoint
+        dcs_group.points[len(dcs_group.points) - 1].tasks.append(Hold())
 
         # We add a new retreat waypoint
         dcs_group.add_waypoint(
@@ -609,17 +739,12 @@ class FlotGenerator:
         task.enabled = False
         dcs_group.add_trigger_action(Hold())
         dcs_group.add_trigger_action(task)
+        return len(dcs_group.tasks)
 
-        # Create trigger
-        fallback = TriggerOnce(Event.NoEvent, "Morale manager #" + str(dcs_group.id))
-
-        # Usually more than 50% casualties = RETREAT
-        fallback.add_condition(GroupLifeLess(dcs_group.id, random.randint(51, 76)))
-
-        # Do retreat to the configured retreat waypoint
-        fallback.add_action(AITaskPush(dcs_group.id, len(dcs_group.tasks)))
-
-        self.mission.triggerrules.triggers.append(fallback)
+    def _on_land(self, point: Point) -> Point:
+        if self.conflict.theater.is_on_land(point):
+            return point
+        return self.conflict.theater.nearest_land_pos(point)
 
     def find_retreat_point(
         self,
@@ -776,7 +901,14 @@ class FlotGenerator:
         )
         country = self.game.coalition_for(is_player).faction.country
         country = self.mission.country(country.name)
+        air_defence: list[CombatGroup] = []
         for group in groups:
+            normalise_legacy_air_defence_role(group)
+            if group.role in AIR_DEFENCE_ROLES:
+                # Placed after the armour, behind it.
+                air_defence.append(group)
+                continue
+
             if group.role == CombatGroupRole.ARTILLERY:
                 distance_from_frontline = (
                     self.get_artilery_group_distance_from_frontline(group)
@@ -790,30 +922,153 @@ class FlotGenerator:
             final_position = self.get_valid_position_for_group(
                 distance_from_frontline, spawn_heading
             )
+            positioned_groups.append(
+                self._spawn_combat_group(
+                    group, is_player, country, final_position, spawn_heading
+                )
+            )
 
-            g = self._generate_group(
+        self._place_air_defence(
+            air_defence, positioned_groups, is_player, country, spawn_heading
+        )
+        return positioned_groups
+
+    def _spawn_combat_group(
+        self,
+        group: CombatGroup,
+        is_player: Player,
+        country: Country,
+        position: Point,
+        spawn_heading: Heading,
+    ) -> Tuple[VehicleGroup, CombatGroup]:
+        g = self._generate_group(
+            is_player,
+            country,
+            group.unit_type,
+            group.size,
+            position,
+            heading=spawn_heading.opposite,
+        )
+        if is_player == Player.BLUE:
+            g.set_skill(Skill(self.game.settings.player_skill))
+        else:
+            g.set_skill(Skill(self.game.settings.enemy_vehicle_skill))
+
+        if group.role in [CombatGroupRole.APC, CombatGroupRole.IFV]:
+            self.gen_infantry_group_for_group(
+                g,
                 is_player,
                 country,
-                group.unit_type,
-                group.size,
-                final_position,
-                heading=spawn_heading.opposite,
+                spawn_heading.opposite,
             )
-            if is_player == Player.BLUE:
-                g.set_skill(Skill(self.game.settings.player_skill))
+        return g, group
+
+    def _place_air_defence(
+        self,
+        air_defence: list[CombatGroup],
+        positioned_groups: List[Tuple[VehicleGroup, CombatGroup]],
+        is_player: Player,
+        country: Country,
+        spawn_heading: Heading,
+    ) -> None:
+        """Place AAA directly behind the front armour and SHORAD behind the AAA.
+
+        Each AAA is given an armour group (spread evenly) and spawns
+        AAA_DISTANCE_BEHIND_ARMOR behind it; each SHORAD is given an AAA group and
+        spawns SHORAD_DISTANCE_BEHIND_AAA behind that. With no AAA, SHORAD goes
+        behind the armour at the combined distance; with no armour at all, both
+        use their DISTANCE_FROM_FRONTLINE fallback bands.
+        """
+        armour = self._air_defence_anchor_groups(positioned_groups)
+        aaa = [g for g in air_defence if g.role == CombatGroupRole.AAA]
+        shorad = [g for g in air_defence if g.role == CombatGroupRole.SHORAD]
+
+        placed_aaa = self._place_behind(
+            aaa, armour, AAA_DISTANCE_BEHIND_ARMOR, is_player, country, spawn_heading
+        )
+        positioned_groups.extend(placed_aaa)
+
+        if placed_aaa:
+            shorad_anchors = [g for g, _ in placed_aaa]
+            shorad_band = SHORAD_DISTANCE_BEHIND_AAA
+        else:
+            shorad_anchors = armour
+            shorad_band = (
+                AAA_DISTANCE_BEHIND_ARMOR[0] + SHORAD_DISTANCE_BEHIND_AAA[0],
+                AAA_DISTANCE_BEHIND_ARMOR[1] + SHORAD_DISTANCE_BEHIND_AAA[1],
+            )
+        positioned_groups.extend(
+            self._place_behind(
+                shorad,
+                shorad_anchors,
+                shorad_band,
+                is_player,
+                country,
+                spawn_heading,
+            )
+        )
+
+    @staticmethod
+    def _air_defence_anchor_groups(
+        positioned_groups: List[Tuple[VehicleGroup, CombatGroup]],
+    ) -> List[VehicleGroup]:
+        for role in AIR_DEFENCE_ANCHOR_ROLES:
+            groups = [g for g, cg in positioned_groups if cg.role == role]
+            if groups:
+                return groups
+        return []
+
+    def _place_behind(
+        self,
+        groups: list[CombatGroup],
+        anchors: List[VehicleGroup],
+        band: Tuple[int, int],
+        is_player: Player,
+        country: Country,
+        spawn_heading: Heading,
+    ) -> List[Tuple[VehicleGroup, CombatGroup]]:
+        placed = []
+        anchors = list(anchors)
+        self._air_defence_rng.shuffle(anchors)
+        for i, group in enumerate(groups):
+            if anchors:
+                anchor = anchors[i % len(anchors)]
+                anchor_position = anchor.points[0].position
+                position = self._position_behind(anchor_position, spawn_heading, band)
             else:
-                g.set_skill(Skill(self.game.settings.enemy_vehicle_skill))
-            positioned_groups.append((g, group))
-
-            if group.role in [CombatGroupRole.APC, CombatGroupRole.IFV]:
-                self.gen_infantry_group_for_group(
-                    g,
-                    is_player,
-                    country,
-                    spawn_heading.opposite,
+                position = self.get_valid_position_for_group(
+                    random.randint(*DISTANCE_FROM_FRONTLINE[group.role]),
+                    spawn_heading,
                 )
+            g, _ = self._spawn_combat_group(
+                group, is_player, country, position, spawn_heading
+            )
+            if anchors:
+                self._air_defence_anchors[g.id] = (
+                    anchor.id,
+                    Vector2(
+                        position.x - anchor_position.x, position.y - anchor_position.y
+                    ),
+                )
+            placed.append((g, group))
+        return placed
 
-        return positioned_groups
+    def _position_behind(
+        self, anchor: Point, spawn_heading: Heading, band: Tuple[int, int]
+    ) -> Point:
+        """A point band[0]–band[1] m behind the anchor (away from the front), with
+        a little sideways spread, and never more than band[1] m from it."""
+        assert self.conflict.heading is not None
+        low, high = band
+        depth = self._air_defence_rng.randint(low, high)
+        lateral = self._air_defence_rng.randint(
+            -AIR_DEFENCE_LATERAL_JITTER, AIR_DEFENCE_LATERAL_JITTER
+        )
+        if math.hypot(depth, lateral) > high:
+            depth = int(math.sqrt(high * high - lateral * lateral))
+        behind = anchor.point_from_heading(spawn_heading.degrees, depth)
+        desired = behind.point_from_heading(self.conflict.heading.degrees, lateral)
+        return self._on_land(desired)
 
     def _generate_group(
         self,
