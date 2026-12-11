@@ -80,23 +80,31 @@ class MissionScheduler:
                     carrier_barcaps[package.target] += 1
                 elif not is_naval_cp:
                     previous_cap_end_time[package.target] = departure_time
-            elif package.auto_asap:
-                package.set_tot_asap(now)
             elif package.primary_task is FlightType.AEWC:
-                last = previous_aewc_end_time[package.target]
-                package.time_over_target = tot if tot > last else last
-                departure_time = self._get_departure_time(package)
-                if departure_time is None:
-                    continue
-                previous_aewc_end_time[package.target] = departure_time
+                if package.auto_asap:
+                    package.set_tot_asap(now)
+                else:
+                    last = previous_aewc_end_time[package.target]
+                    package.time_over_target = tot if tot > last else last
+                    departure_time = self._get_departure_time(package)
+                    if departure_time is None:
+                        continue
+                    previous_aewc_end_time[package.target] = departure_time
             else:
-                # But other packages should be spread out a bit. Note that take
-                # times are delayed, but all aircraft will become active at
-                # mission start. This makes it more worthwhile to attack enemy
-                # airfields to hit grounded aircraft, since they're more likely
-                # to be present. Runway and air started aircraft will be
-                # delayed until their takeoff time by AirConflictGenerator.
-                package.time_over_target = next(start_time) + tot
+                # Other packages are given a slot spread across the mission. Every
+                # one draws a slot, ASAP or not, so that unticking ASAP can put the
+                # package back on its slot and the non-ASAP ones (e.g. tankers) get
+                # the same slots as before auto-planned packages were made ASAP.
+                #
+                # Auto-planned attack packages are ASAP and arrive as early as they
+                # can. Note that take off times are delayed, but all aircraft will
+                # become active at mission start. Runway and air started aircraft
+                # will be delayed until their takeoff time by AirConflictGenerator.
+                package.spread_delay = next(start_time)
+                if package.auto_asap:
+                    package.set_tot_asap(now)
+                else:
+                    package.time_over_target = package.spread_delay + tot
             for f in package.flights:
                 if f.departure.is_fleet and not f.is_helo:
                     carrier_etas[f.departure].append(

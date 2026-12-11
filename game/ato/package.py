@@ -3,8 +3,8 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from copy import deepcopy
-from datetime import datetime
-from typing import Dict, Optional, TYPE_CHECKING
+from datetime import datetime, timedelta
+from typing import Any, Dict, Optional, TYPE_CHECKING
 
 from game.db import Database
 from game.utils import Speed
@@ -49,6 +49,16 @@ class Package(RadioFrequencyContainer):
         # the old behavior?
         self.time_over_target: datetime = datetime.min
         self.waypoints: PackageWaypoints | None = None
+
+        # The spread-out delay the mission scheduler gave this package, on top of its
+        # earliest possible TOT. None for packages the scheduler never spread (e.g.
+        # hand-made ones). Used to restore the scheduled TOT when ASAP is unticked.
+        self.spread_delay: timedelta | None = None
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        # Saves from before spread_delay existed.
+        state.setdefault("spread_delay", None)
+        self.__dict__.update(state)
 
     @property
     def has_players(self) -> bool:
@@ -128,6 +138,21 @@ class Package(RadioFrequencyContainer):
 
     def set_tot_asap(self, now: datetime) -> None:
         self.time_over_target = TotEstimator(self).earliest_tot(now)
+
+    def set_auto_asap(self, asap: bool, now: datetime) -> None:
+        """Ticks or unticks ASAP and updates the TOT to match.
+
+        Ticking moves the TOT to the earliest possible time. Unticking a package the
+        mission scheduler spread out puts it back on its scheduled slot (earliest TOT
+        plus its spread delay); other packages keep their current TOT.
+        """
+        self.auto_asap = asap
+        if asap:
+            self.set_tot_asap(now)
+        elif self.spread_delay is not None:
+            self.time_over_target = (
+                TotEstimator(self).earliest_tot(now) + self.spread_delay
+            )
 
     def add_flight(self, flight: Flight) -> None:
         """Adds a flight to the package."""
@@ -237,6 +262,7 @@ class Package(RadioFrequencyContainer):
     def clone_package(package: Package) -> Package:
         clone = Package(package.target, package._db, package.auto_asap)
         clone.time_over_target = deepcopy(package.time_over_target)
+        clone.spread_delay = package.spread_delay
         for f in package.flights:
             cf = Flight.clone_flight(f)
             cf.flight_plan.layout = deepcopy(f.flight_plan.layout)

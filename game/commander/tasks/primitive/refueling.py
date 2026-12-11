@@ -27,3 +27,8 @@ class PlanRefueling(PackagePlanningTask[MissionTarget]):
     def propose_flights(self) -> None:
         self.propose_flight(FlightType.REFUELING, 1)
         self.propose_flight(FlightType.ESCORT, 2)
+
+    @property
+    def asap(self) -> bool:
+        # Keeps its own scheduling in MissionScheduler.
+        return False

@@ -78,7 +78,13 @@ class PackagePlanningTask(TheaterCommanderTask, Generic[MissionTargetT]):
 
     @property
     def asap(self) -> bool:
-        return False
+        """True if the package should be scheduled to arrive as soon as possible.
+
+        Auto-planned packages fly ASAP so they arrive early in the mission rather
+        than being spread across it. Tasks with their own scheduling (BARCAP,
+        AEW&C, tankers) override this to return False.
+        """
+        return True
 
     @property
     def purchase_multiplier(self) -> int:
@@ -111,11 +117,12 @@ class PackagePlanningTask(TheaterCommanderTask, Generic[MissionTargetT]):
             state.context.settings,
         )
         with state.context.tracer.trace(f"{color} {self.flights[0].task} planning"):
-            asap = False
+            asap = self.asap
             if (
                 not state.context.coalition.ato.has_awacs_package
                 and FlightType.AEWC in [f.task for f in self.flights]
             ):
+                # The first AEW&C of the turn supports the early CAPs.
                 asap = True
             self.package = fulfiller.plan_mission(
                 ProposedMission(self.target, self.flights, asap=asap),

@@ -30,5 +30,6 @@ class PlanAewc(PackagePlanningTask[MissionTarget]):
 
     @property
     def asap(self) -> bool:
-        # Supports all the early CAP flights, so should be in the air ASAP.
-        return True
+        # AEW&C keeps its chained scheduling in MissionScheduler. The first AEW&C of
+        # the turn is still made ASAP in fulfill_mission to support the early CAPs.
+        return False

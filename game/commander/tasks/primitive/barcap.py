@@ -28,3 +28,8 @@ class PlanBarcap(PackagePlanningTask[ControlPoint]):
     @property
     def purchase_multiplier(self) -> int:
         return self.max_orders
+
+    @property
+    def asap(self) -> bool:
+        # Keeps its own scheduling in MissionScheduler.
+        return False

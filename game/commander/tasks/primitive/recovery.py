@@ -32,3 +32,8 @@ class PlanRecovery(PackagePlanningTask[ControlPoint]):
 
     def propose_flights(self) -> None:
         self.propose_flight(FlightType.RECOVERY, 1)
+
+    @property
+    def asap(self) -> bool:
+        # Keeps its own scheduling in MissionScheduler.
+        return False
