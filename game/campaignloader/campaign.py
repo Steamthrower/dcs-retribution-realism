@@ -11,6 +11,7 @@ import yaml
 from packaging.version import Version
 
 from game import persistency
+from game.munitions.stock import MunitionsCampaignConfig
 from game.profiling import logged_duration
 from game.theater import (
     ConflictTheater,
@@ -178,6 +179,12 @@ class Campaign:
             logging.warning(f"Campaign {self.name} does not define any ground_forces")
             return TgoConfig({})
         return TgoConfig.from_campaign_data(ground_forces)
+
+    def load_munitions_config(self) -> MunitionsCampaignConfig:
+        """The optional limited_munitions block (starting stock and deliveries)."""
+        return MunitionsCampaignConfig.from_campaign_data(
+            self.data.get("limited_munitions")
+        )
 
     @property
     def is_out_of_date(self) -> bool:

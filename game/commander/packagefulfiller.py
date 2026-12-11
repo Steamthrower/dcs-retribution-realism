@@ -13,6 +13,7 @@ from game.commander.missionproposals import EscortType, ProposedFlight, Proposed
 from game.commander.packagebuilder import PackageBuilder
 from game.data.doctrine import Doctrine
 from game.db import Database
+from game.munitions.fitting import SEAD_TASKS, sead_blocked
 from game.procurement import AircraftProcurementRequest
 from game.profiling import MultiEventTracer
 from game.settings import Settings
@@ -65,6 +66,28 @@ class PackageFulfiller:
 
     def add_procurement_request(self, request: AircraftProcurementRequest) -> None:
         self.coalition.add_procurement_request(request)
+
+    def without_sead_if_out_of_arms(
+        self, mission: ProposedMission
+    ) -> Optional[ProposedMission]:
+        """Drop SEAD flights when the player has no anti-radiation missiles left.
+
+        SEAD never falls back to bombs. A package that wanted a SEAD escort or
+        sweep goes ahead without one, the same as when no squadron can fly SEAD;
+        a package with nothing but SEAD isn't planned (None).
+        """
+        if not self.is_player or not any(f.task in SEAD_TASKS for f in mission.flights):
+            return mission
+        if not sead_blocked(self.coalition.game):
+            return mission
+        flights = [f for f in mission.flights if f.task not in SEAD_TASKS]
+        if not any(f.escort_type is None for f in flights):
+            logging.info(
+                f"Blue: no anti-radiation missiles left, not planning SEAD for "
+                f"{mission.location.name}"
+            )
+            return None
+        return ProposedMission(mission.location, flights, asap=mission.asap)
 
     def air_wing_can_plan(self, mission_type: FlightType) -> bool:
         """Returns True if it is possible for the air wing to plan this mission type.
@@ -166,6 +189,10 @@ class PackageFulfiller:
         ignore_range: bool = False,
     ) -> Optional[Package]:
         """Allocates aircraft for a proposed mission and adds it to the ATO."""
+        fitted_mission = self.without_sead_if_out_of_arms(mission)
+        if fitted_mission is None:
+            return None
+        mission = fitted_mission
         builder = PackageBuilder(
             mission.location,
             ObjectiveDistanceCache.get_closest_airfields(mission.location),

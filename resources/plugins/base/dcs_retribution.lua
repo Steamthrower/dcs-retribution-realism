@@ -10,6 +10,7 @@ unit_lost_events = {} -- killed units will be added via S_EVENT_UNIT_LOST
 kill_events = {} -- killed units will be added via S_EVENT_KILL 
 base_capture_events = {}
 destroyed_objects_positions = {} -- will be added via S_EVENT_DEAD event
+ammo_reports = {} -- limited precision munitions: unit name -> {DCS weapon type name -> count}
 mission_ended = false
 dirty_state = false -- Track if state has changed and needs writing
 
@@ -47,6 +48,7 @@ function write_state()
 		["kill_events"] = kill_events,
         ["mission_ended"] = mission_ended,
         ["destroyed_objects_positions"] = destroyed_objects_positions,
+        ["ammo_reports"] = ammo_reports,
     }
     local ok, write_error = pcall(function()
         fp:write(json:encode(game_state))
@@ -166,6 +168,60 @@ write_state_error_handling = function()
     mist.scheduleFunction(write_state_error_handling, {}, timer.getTime() + next_schedule_in_seconds)
 end
 
+-- Limited precision munitions: what each tracked player aircraft still carries
+-- when it lands (the latest landing wins) and at mission end. Retribution works
+-- out what was fired from what it loaded. No S_EVENT_SHOT, to keep this cheap.
+local munitions_tracked = nil
+
+local function is_munitions_tracked(name)
+    if munitions_tracked == nil then
+        if not dcsRetribution or type(dcsRetribution.MunitionsTracked) ~= "table" then
+            return false
+        end
+        munitions_tracked = {}
+        for _, tracked_name in pairs(dcsRetribution.MunitionsTracked) do
+            munitions_tracked[tracked_name] = true
+        end
+    end
+    return munitions_tracked[name] == true
+end
+
+local function report_ammo(unit)
+    if not unit or not unit.getName then
+        return
+    end
+    local ok, name = pcall(unit.getName, unit)
+    if not ok or not name or not is_munitions_tracked(name) then
+        return
+    end
+    local counts = {}
+    local ammo_ok, ammo = pcall(unit.getAmmo, unit)
+    if ammo_ok and ammo then
+        for _, entry in pairs(ammo) do
+            local type_name = entry.desc and entry.desc.typeName
+            if type_name then
+                counts[type_name] = (counts[type_name] or 0) + (entry.count or 0)
+            end
+        end
+    end
+    -- An empty report still means "landed with nothing left".
+    counts["__reported"] = 1
+    ammo_reports[name] = counts
+    dirty_state = true
+end
+
+local function report_all_ammo()
+    if not dcsRetribution or type(dcsRetribution.MunitionsTracked) ~= "table" then
+        return
+    end
+    for _, name in pairs(dcsRetribution.MunitionsTracked) do
+        local unit = Unit.getByName(name)
+        if unit and unit:isExist() then
+            report_ammo(unit)
+        end
+    end
+end
+
 activeWeapons = {}
 local function onEvent(event)
     if event.id == world.event.S_EVENT_CRASH and event.initiator then
@@ -201,7 +257,12 @@ local function onEvent(event)
         dirty_state = true
     end
 
+    if event.id == world.event.S_EVENT_LAND and event.initiator then
+        report_ammo(event.initiator)
+    end
+
     if event.id == world.event.S_EVENT_MISSION_END then
+        pcall(report_all_ammo)
         mission_ended = true
         dirty_state = true
         if pcall(write_state) then

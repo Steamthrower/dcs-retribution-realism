@@ -241,6 +241,10 @@ class WeaponGroup:
     #: The name of the fallback weapon group.
     fallback_name: Optional[str] = field(compare=False)
 
+    #: The resources/weapons sub-folder the group was loaded from, e.g. "bombs",
+    #: "rockets", "standoff", "pods" or "a2a-missiles". Empty for built-in groups.
+    category: str = field(compare=False, default="")
+
     #: The specific weapons that belong to this weapon group.
     weapons: list[Weapon] = field(init=False, default_factory=list)
 
@@ -300,7 +304,13 @@ class WeaponGroup:
             fallback_name = data.get("fallback")
             if fallback_name:
                 links.append((name, fallback_name))
-            group = WeaponGroup(name, weapon_type, year, fallback_name)
+            group = WeaponGroup(
+                name,
+                weapon_type,
+                year,
+                fallback_name,
+                category=group_file_path.parent.name,
+            )
 
             target_overrides = data.get("target_overrides", {})
             object.__setattr__(group, "target_overrides", target_overrides)

@@ -2,8 +2,14 @@ import logging
 import operator
 from typing import Optional
 
-from PySide6.QtWidgets import QComboBox, QWidget, QHBoxLayout, QPushButton
-from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QMessageBox,
+    QPushButton,
+    QWidget,
+)
+from PySide6.QtGui import QBrush, QColor, QIcon, QStandardItemModel
 from PySide6.QtCore import Qt
 
 from game import Game
@@ -11,6 +17,7 @@ from game.ato.flight import Flight
 from game.ato.flightmember import FlightMember
 from game.ato.loadouts import Loadout
 from game.data.weapons import Pylon, Weapon
+from game.munitions.fitting import LoadoutStock, loadout_stock
 from .QWeaponSettingsDialog import QWeaponSettingsDialog
 
 
@@ -24,6 +31,8 @@ class QPylonEditor(QWidget):
         self.pylon = pylon
         self.game = game
         self.has_added_clean_item = False
+        # True while the dropdown is set from a loadout rather than by the player.
+        self.syncing = False
 
         # Create layout
         layout = QHBoxLayout(self)
@@ -61,6 +70,43 @@ class QPylonEditor(QWidget):
         layout.addWidget(self.settings_button)
 
         self.update_settings_button_visibility()
+        self.refresh_stock()
+
+    #: Text colour for weapons there aren't enough of. They stay selectable, so
+    #: picking one can explain why it isn't allowed.
+    SHORT_COLOR = QColor("#9aa4b0")
+
+    def refresh_stock(self, stock: Optional[LoadoutStock] = None) -> None:
+        """Show how many of each limited weapon are left, and grey out the ones
+        there aren't enough of for every aircraft this pylon applies to.
+
+        ``stock`` saves recounting when the whole loadout editor refreshes.
+        """
+        if stock is None:
+            stock = loadout_stock(self.flight, self.flight_member)
+        view = stock.for_pylon(self.pylon.number) if stock is not None else None
+        model = self.weapon_combo.model()
+        for index in range(self.weapon_combo.count()):
+            weapon: Optional[Weapon] = self.weapon_combo.itemData(index)
+            if weapon is None:
+                continue
+            text = weapon.name
+            in_stock = True
+            if view is not None:
+                left = view.left_for(weapon)
+                if left is not None:
+                    text = f"{weapon.name} ({max(0, left)} left)"
+                    in_stock = view.can_take(weapon)
+            self.weapon_combo.setItemText(index, text)
+            if isinstance(model, QStandardItemModel):
+                item = model.item(index)
+                if item is not None:
+                    if in_stock:
+                        item.setData(None, Qt.ItemDataRole.ForegroundRole)
+                        item.setToolTip("")
+                    else:
+                        item.setForeground(QBrush(self.SHORT_COLOR))
+                        item.setToolTip("Not enough in stock")
 
     def update_settings_button_visibility(self) -> None:
         """Show/hide settings button based on whether current weapon has settings."""
@@ -89,8 +135,37 @@ class QPylonEditor(QWidget):
                 f"Updated settings for pylon {self.pylon.number}: {settings_dict}"
             )
 
+    def refuse_if_short(self, selected: Optional[Weapon]) -> bool:
+        """If the player picked a weapon there isn't enough of, say so and put
+        the pylon back as it was. Returns True if the pick was refused."""
+        if selected is None or self.syncing:
+            return False
+        stock = loadout_stock(self.flight, self.flight_member)
+        if stock is None:
+            return False
+        view = stock.for_pylon(self.pylon.number)
+        if view.can_take(selected):
+            return False
+        current = self.flight_member.loadout.pylons.get(self.pylon.number)
+        previous = self.index_of(current)
+        self.weapon_combo.blockSignals(True)
+        self.weapon_combo.setCurrentIndex(max(0, previous))
+        self.weapon_combo.blockSignals(False)
+        kept = current.name if current is not None else "nothing"
+        QMessageBox.warning(
+            self,
+            "Not enough munitions",
+            f"{view.shortage_text(selected)}\n\nPylon {self.pylon.number} keeps "
+            f"{kept}. The Munitions panel shows what is left; HQ deliveries add "
+            "more.",
+            QMessageBox.StandardButton.Ok,
+        )
+        return True
+
     def on_pylon_change(self) -> None:
         selected: Optional[Weapon] = self.weapon_combo.currentData()
+        if self.refuse_if_short(selected):
+            return
         self.flight_member.loadout.pylons[self.pylon.number] = selected
 
         # Clear settings when weapon changes
@@ -124,7 +199,7 @@ class QPylonEditor(QWidget):
                 self.has_added_clean_item = True
         return weapon
 
-    def matching_weapon_name(self, loadout: Loadout) -> str:
+    def matching_weapon(self, loadout: Loadout) -> Optional[Weapon]:
         if self.game.settings.restrict_weapons_by_date:
             # Always apply target overrides for AI, only for players if setting is enabled
             should_apply_overrides = (
@@ -138,15 +213,30 @@ class QPylonEditor(QWidget):
                 self.flight.squadron.coalition.faction,
                 target,
             )
-        weapon = self.weapon_from_loadout(loadout)
+        return self.weapon_from_loadout(loadout)
+
+    def index_of(self, weapon: Optional[Weapon]) -> int:
+        """The dropdown index holding ``weapon`` (0, "None", for no weapon).
+
+        Matched by item rather than text, since limited weapons show a count.
+        """
         if weapon is None:
-            return "None"
-        return weapon.name
+            return 0
+        for index in range(self.weapon_combo.count()):
+            if self.weapon_combo.itemData(index) == weapon:
+                return index
+        return -1
 
     def set_flight_member(self, flight_member: FlightMember) -> None:
         self.flight_member = flight_member
         self.set_from(self.flight_member.loadout)
 
     def set_from(self, loadout: Loadout) -> None:
-        self.weapon_combo.setCurrentText(self.matching_weapon_name(loadout))
+        index = self.index_of(self.matching_weapon(loadout))
+        if index >= 0:
+            self.syncing = True
+            try:
+                self.weapon_combo.setCurrentIndex(index)
+            finally:
+                self.syncing = False
         self.update_settings_button_visibility()

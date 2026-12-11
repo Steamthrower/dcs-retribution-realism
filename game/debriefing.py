@@ -23,6 +23,7 @@ from game.theater import Airfield, ControlPoint, Player
 if TYPE_CHECKING:
     from game import Game
     from game.ato.flight import Flight
+    from game.munitions.reconcile import MunitionsDebrief
     from game.sim.simulationresults import SimulationResults
     from game.transfers import CargoShip
     from game.unitmap import (
@@ -128,6 +129,11 @@ class StateData:
     #: Mangled names of bases that were captured during the mission.
     base_capture_events: List[str]
 
+    #: Limited precision munitions: what each tracked player aircraft still
+    #: carried when it last landed or at mission end. Unit name -> DCS weapon type
+    #: name -> count.
+    ammo_reports: Dict[str, Dict[str, int]] = field(default_factory=dict)
+
     @classmethod
     def from_json(cls, data: Dict[str, Any], unit_map: UnitMap) -> StateData:
         def clean_unit_list(unit_list: List[Any]) -> List[str]:
@@ -166,7 +172,28 @@ class StateData:
             killed_ground_units=killed_ground_units,
             destroyed_statics=data.get("destroyed_objects_positions", []),
             base_capture_events=data.get("base_capture_events", []),
+            ammo_reports=parse_ammo_reports(data.get("ammo_reports")),
         )
+
+
+def parse_ammo_reports(raw: Any) -> Dict[str, Dict[str, int]]:
+    """Read state.json's ammo_reports, tolerating whatever the JSON encoder made
+    of empty tables (lists) and dropping the script's "__reported" marker."""
+    reports: Dict[str, Dict[str, int]] = {}
+    if not isinstance(raw, dict):
+        return reports
+    for unit_name, counts in raw.items():
+        weapons: Dict[str, int] = {}
+        if isinstance(counts, dict):
+            for weapon, count in counts.items():
+                if weapon == "__reported":
+                    continue
+                try:
+                    weapons[str(weapon)] = int(count)
+                except (TypeError, ValueError):
+                    continue
+        reports[str(unit_name)] = weapons
+    return reports
 
 
 class Debriefing:
@@ -183,6 +210,10 @@ class Debriefing:
         self.air_losses = self.dead_aircraft()
         self.ground_losses = self.dead_ground_units()
         self.base_captures = self.base_capture_events()
+
+        #: Limited precision munitions used and returned; set when the results
+        #: are committed, if the setting is on.
+        self.munitions: Optional[MunitionsDebrief] = None
 
     def merge_simulation_results(self, results: SimulationResults) -> None:
         for air_loss in results.air_losses:

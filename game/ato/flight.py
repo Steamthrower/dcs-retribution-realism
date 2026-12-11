@@ -73,6 +73,10 @@ class Flight(
         self.flight_type = flight_type
         if claim_inv:
             self.squadron.claim_inventory(count)
+        # Limited precision munitions: the player asked for this flight's automatic
+        # loadouts to carry unguided weapons only. Set before the roster, which
+        # picks the first loadout.
+        self.unguided_only = False
         if roster is None:
             self.roster = FlightMembers(self, initial_size=count)
         else:
@@ -170,6 +174,7 @@ class Flight(
         state["state"] = Uninitialized(self, state["squadron"].settings)
         if "use_same_loadout_for_all_members" not in state:
             state["use_same_loadout_for_all_members"] = True
+        state.setdefault("unguided_only", False)
         self.__dict__.update(state)
         if isinstance(self.roster, FlightRoster):
             self.roster = FlightMembers.from_roster(self, self.roster)

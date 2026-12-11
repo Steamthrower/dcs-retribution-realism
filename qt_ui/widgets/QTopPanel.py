@@ -1,4 +1,5 @@
 from datetime import datetime
+from html import escape
 from typing import List, Optional
 
 from PySide6.QtWidgets import (
@@ -15,6 +16,11 @@ from game import Game, persistency
 from game.ato.flightstate import Uninitialized
 from game.ato.package import Package
 from game.ato.traveltime import TotEstimator
+from game.munitions.stock import (
+    munitions_enabled,
+    overdrawn_munitions,
+    turns_until_delivery,
+)
 from game.profiling import logged_duration
 from game.settings.settings import FastForwardStopCondition
 from game.skipturnpenalty import skip_turn_penalty_applies
@@ -26,6 +32,7 @@ from qt_ui.widgets.QBudgetBox import QBudgetBox
 from qt_ui.widgets.QConditionsWidget import QConditionsWidget
 from qt_ui.widgets.QFactionsInfos import QFactionsInfos
 from qt_ui.widgets.QIntelBox import QIntelBox
+from qt_ui.widgets.QMunitionsBox import QMunitionsBox
 from qt_ui.widgets.clientslots import MaxPlayerCount
 from qt_ui.widgets.simspeedcontrols import SimSpeedControls
 from qt_ui.windows.AirWingDialog import AirWingDialog
@@ -78,6 +85,7 @@ class QTopPanel(QFrame):
         self.transfers.clicked.connect(self.open_transfers)
 
         self.intel_box = QIntelBox(self.game)
+        self.munitions_box = QMunitionsBox(self.game)
 
         self.buttonBox = QGroupBox("Misc")
         self.buttonBoxLayout = QHBoxLayout()
@@ -112,6 +120,7 @@ class QTopPanel(QFrame):
         self.layout.addWidget(self.intel_box)
         self.layout.addWidget(self.buttonBox)
         self.layout.addStretch(1)
+        self.layout.addWidget(self.munitions_box)
         self.layout.addWidget(self.proceedBox)
 
         self.layout.setContentsMargins(0, 0, 0, 0)
@@ -120,6 +129,8 @@ class QTopPanel(QFrame):
 
         GameUpdateSignal.get_instance().gameupdated.connect(self.setGame)
         GameUpdateSignal.get_instance().budgetupdated.connect(self.budget_update)
+        # Planning or deleting flights changes what's reserved.
+        self.game_model.ato_model.client_slots_changed.connect(self.refresh_munitions)
 
     @property
     def game(self) -> Optional[Game]:
@@ -142,6 +153,8 @@ class QTopPanel(QFrame):
             self.conditionsWidget.setToolTip("")
 
         self.intel_box.set_game(game)
+        self.munitions_box.set_game(game)
+        self.update_pass_turn_tooltip(game)
         self.budgetBox.setGame(game)
         self.factionsInfos.setGame(game)
 
@@ -155,6 +168,18 @@ class QTopPanel(QFrame):
             self.simSpeedControls.setEnabled(False)
         else:
             raise RuntimeError(f"game.turn out of bounds!\n  value = {game.turn}")
+
+    def refresh_munitions(self) -> None:
+        self.munitions_box.refresh()
+
+    def update_pass_turn_tooltip(self, game: Game) -> None:
+        tooltip = ""
+        if munitions_enabled(game) and (
+            turns_until_delivery(game.turn, game.settings.munitions_delivery_interval)
+            == 1
+        ):
+            tooltip = "Passing this turn brings an HQ delivery of precision munitions."
+        self.passTurnButton.setToolTip(tooltip)
 
     def open_air_wing(self):
         self.dialog = AirWingDialog(self.game_model, self.window())
@@ -306,12 +331,43 @@ class QTopPanel(QFrame):
         mbox.exec_()
         return True
 
+    def check_munitions_overdrawn(self) -> bool:
+        shortfalls = overdrawn_munitions(self.game)
+        if not shortfalls:
+            return False
+        lines = []
+        for shortfall in shortfalls:
+            lines.append(f"<b>{escape(shortfall.name)}</b>: {shortfall.short} short")
+            lines.extend(
+                f"&nbsp;&nbsp;{escape(flight)}" for flight in shortfall.flights
+            )
+        mbox = QMessageBox(
+            QMessageBox.Icon.Critical,
+            "Not enough precision munitions",
+            (
+                "Your planned flights carry more precision munitions than you have "
+                "in stock:<br />"
+                "<br />"
+                f"{'<br />'.join(lines)}<br />"
+                "<br />"
+                "Change those loadouts, make the flights smaller or cancel them. "
+                "The Munitions panel shows what is left."
+            ),
+            parent=self,
+        )
+        mbox.setEscapeButton(mbox.addButton(QMessageBox.StandardButton.Close))
+        mbox.exec_()
+        return True
+
     def launch_mission(self):
         """Finishes planning and waits for mission completion."""
         if not self.game.ato_has_clients() and not self.confirm_no_client_launch():
             return
 
         if self.check_no_missing_pilots():
+            return
+
+        if self.check_munitions_overdrawn():
             return
 
         negative_starts = self.negative_start_packages(

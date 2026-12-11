@@ -1,0 +1,910 @@
+# Limited precision munitions (player only).
+#
+# Every weapon group listed here draws from the player's precision-munition stock
+# when the "Limited precision munitions (player only)" setting is on. Anything not
+# listed (guns, rockets, iron/cluster bombs, A2A missiles, tanks, pods) is
+# unlimited.
+#
+# One entry per base weapon (the stock it is counted in):
+#
+#   AGM-65D:                                   # stock name, used in campaign files
+#     groups: [AGM-65D, 2xAGM-65D, 3xAGM-65D]  # resources/weapons group names
+#     dcs_names: [AGM_65D]                     # what DCS Unit.getAmmo() reports
+#     verified: true                           # confirmed in a real DCS run
+#     source: dcs_run                          # dcs_run | dcs_files | catalogue | guess
+#     counts:                                  # rounds per launcher (CLSID) when not 1
+#       "{LAU_88A_AGM_65Dx3}": 3               # 0 = doesn't count (cargo crates)
+#
+# To add a weapon: add an entry like the one above (or add its group to an
+# existing entry), then run
+#   venv/Scripts/python.exe resources/tools/munitions_name_check.py generate
+# fly the generated mission(s) for a few seconds, and run the "check" command to
+# confirm the DCS names and counts. No code changes are needed.
+#
+# source: dcs_run   = confirmed by the name-check mission
+#         dcs_files = read from DCS's own weapon definition files (not yet flown)
+#         catalogue = matched against DCS's weapon type-name list (not yet flown)
+#         guess     = not confirmed; check with the name-check mission
+
+munitions:
+  "9M114 Shturm":
+    groups: ["9M114 Shturm"]
+    dcs_names: ["AT_6"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{2x9M114_with_adapter}": 2
+      "{57232979-8B0F-4db7-8D9A-55197E06B0F5}": 8
+      "{B919B0F4-7C25-455E-9A02-CEA51DB895E3}": 2
+  "9M120 Ataka":
+    groups: ["9M120 Ataka"]
+    dcs_names: ["Ataka_9M120", "Ataka_9M120F", "Ataka_9M220"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{2x9M120F_Ataka_V_with_adapter}": 2
+      "{2x9M120F_Ataka_V}": 2
+      "{2x9M120_Ataka_V_with_adapter}": 2
+      "{2x9M120_Ataka_V}": 2
+      "{2x9M220_Ataka_V_with_adapter}": 2
+      "{2x9M220_Ataka_V}": 2
+      "{CHAP_8x9M120F_Ataka_V}": 8
+      "{CHAP_8x9M120_Ataka_V}": 8
+      "{Ka52_9M120F_6}": 6
+      "{Ka52_9M120_6}": 6
+  "ADM-141A TALD":
+    groups: ["ADM-141A TALD"]
+    dcs_names: ["ADM_141A"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{BRU_42A_x2_ADM_141A}": 2
+      "{BRU_42A_x3_ADM_141A}": 3
+  "AGM-114K":
+    groups: ["AGM-114K * 1", "AGM-114K * 2", "AGM-114K * 3", "AGM-114K * 4"]
+    dcs_names: ["AGM_114K"]
+    verified: true
+    source: dcs_run
+    counts:
+      "AGM114x2_OH_58": 2
+      "OH58D_AGM_114_L": 2
+      "OH58D_AGM_114_R": 2
+      "{88D18A5E-99C8-4B04-B40B-1C02F2018B6E}": 4
+      "{M299_1xAGM_114K_3xAGM_114L_PRT}": 4
+      "{M299_1xAGM_114K_3xAGM_114L_STRBRD}": 4
+      "{M299_2xAGM_114K_2xAGM_114L}": 4
+      "{M299_2xAGM_114K}": 2
+      "{M299_3xAGM_114K_1xAGM_114L_PRT}": 4
+      "{M299_3xAGM_114K_1xAGM_114L_STRBRD}": 4
+      "{M299_3xAGM_114K_OUTBOARD_PORT}": 3
+      "{M299_3xAGM_114K_OUTBOARD_STARBOARD}": 3
+  "AGM-114L":
+    groups: ["AGM-114L * 1", "AGM-114L * 2", "AGM-114L * 3"]
+    dcs_names: ["AGM_114"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{M299_2xAGM_114L}": 2
+      "{M299_3xAGM_114L_OUTBOARD_PORT}": 3
+      "{M299_3xAGM_114L_OUTBOARD_STARBOARD}": 3
+      "{M299_4xAGM_114L}": 4
+  "AGM-122A":
+    groups: ["AGM-122A"]
+    dcs_names: ["AGM_122"]
+    verified: true
+    source: dcs_run
+  "AGM-12A":
+    groups: ["AGM-12A"]
+    dcs_names: ["AGM_12A"]
+    verified: true
+    source: dcs_run
+  "AGM-12B":
+    groups: ["AGM-12B"]
+    dcs_names: ["AGM_12B"]
+    verified: true
+    source: dcs_run
+  "AGM-12C":
+    groups: ["AGM-12C"]
+    dcs_names: ["AGM_12C_ED"]
+    verified: true
+    source: dcs_run
+  "AGM-130":
+    groups: ["AGM-130"]
+    dcs_names: ["AGM_130"]
+    verified: false
+    source: dcs_files
+  "AGM-142 Popeye":
+    groups: ["AGM-142 Popeye"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "AGM-154A JSOW":
+    groups: ["2xAGM-154A JSOW", "AGM-154A JSOW"]
+    dcs_names: ["AGM_154A"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{BRU55_2*AGM-154A}": 2
+      "{BRU57_2*AGM-154A}": 2
+      "{HSAB_6x_AGM154A_L}": 6
+      "{HSAB_6x_AGM154A_R}": 6
+      "{MPRL_4x_AGM154A}": 4
+  "AGM-154B JSOW":
+    groups: ["2xAGM-154B JSOW", "AGM-154B JSOW"]
+    dcs_names: ["AGM_154B"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{BRU57_2*AGM-154B}": 2
+  "AGM-154C JSOW":
+    groups: ["2xAGM-154C JSOW", "4xAGM-154C", "AGM-154C JSOW"]
+    dcs_names: ["AGM_154"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_AGM_154C_missiles": 0
+      "{AABA1A14-78A1-4E85-94DD-463CF75BD9E4}": 4
+      "{B2_AGM-154C*8}": 8
+      "{BRU55_2*AGM-154C}": 2
+      "{SUPERHORNET_PYLON_10_MB_JS_2X_BRU55_AGM-154C}": 2
+  "AGM-158B JASSM-ER":
+    groups: ["AGM-158B JASSM-ER"]
+    dcs_names: []
+    verified: false
+    source: guess
+    counts:
+      "{B21_AGM-158B*4}": 4
+  "AGM-158C LRASM":
+    groups: ["AGM-158C LRASM"]
+    dcs_names: []
+    verified: false
+    source: guess
+    counts:
+      "{B21_AGM-158C*4}": 4
+  "AGM-45A Shrike ARM":
+    groups: ["AGM-45A Shrike ARM"]
+    dcs_names: ["AGM_45A"]
+    verified: true
+    source: dcs_run
+  "AGM-45B Shrike ARM (Imp)":
+    groups: ["AGM-45B Shrike ARM (Imp)"]
+    dcs_names: ["AGM_45B"]
+    verified: true
+    source: dcs_run
+  "AGM-62 Walleye I":
+    groups: ["AGM-62 Walleye I"]
+    dcs_names: ["AGM_62_I"]
+    verified: true
+    source: dcs_run
+  "AGM-62 Walleye II":
+    groups: ["AGM-62 Walleye II"]
+    dcs_names: ["AGM_62"]
+    verified: true
+    source: dcs_run
+  "AGM-65A":
+    groups: ["2xAGM-65A", "3xAGM-65A", "AGM-65A"]
+    dcs_names: ["AGM_65A", "RB75", "RB75T"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{HB_F4EAGM-65A_LAU88_2x_Left}": 2
+      "{HB_F4EAGM-65A_LAU88_2x_Right}": 2
+      "{HB_F4EAGM-65A_LAU88_3x_Left}": 3
+      "{HB_F4EAGM-65A_LAU88_3x_Right}": 3
+  "AGM-65B":
+    groups: ["2xAGM-65B", "3xAGM-65B", "AGM-65B"]
+    dcs_names: ["AGM_65B", "RB75B"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{HB_F4EAGM-65B_LAU88_2x_Left}": 2
+      "{HB_F4EAGM-65B_LAU88_2x_Right}": 2
+      "{HB_F4EAGM-65B_LAU88_3x_Left}": 3
+      "{HB_F4EAGM-65B_LAU88_3x_Right}": 3
+  "AGM-65D":
+    groups: ["2xAGM-65D", "3xAGM-65D", "AGM-65D"]
+    dcs_names: ["AGM_65D"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_AGM_65D_missiles": 0
+      "{DAC53A2F-79CA-42FF-A77A-F5649B601308}": 3
+      "{E6A6262A-CA08-4B3D-B030-E1A993B98452}": 2
+      "{E6A6262A-CA08-4B3D-B030-E1A993B98453}": 2
+      "{HB_F4EAGM-65D_LAU88_2x_Left}": 2
+      "{HB_F4EAGM-65D_LAU88_2x_Right}": 2
+      "{HB_F4EAGM-65D_LAU88_3x_Left}": 3
+      "{HB_F4EAGM-65D_LAU88_3x_Right}": 3
+      "{LAU_88A_AGM_65Dx3}": 3
+  "AGM-65E":
+    groups: ["2xAGM-65E", "3xAGM-65E", "AGM-65E"]
+    dcs_names: ["AGM_65E"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_AGM_65E_missiles": 0
+      "{2CC29C7A-E863-411C-8A6E-BD6F0E730547}": 2
+      "{2CC29C7A-E863-411C-8A6E-BD6F0E730548}": 2
+      "{71AAB9B8-81C1-4925-BE50-1EF8E9899271}": 3
+  "AGM-65E2/L":
+    groups: ["AGM-65E2/L"]
+    dcs_names: ["AGM_65L"]
+    verified: true
+    source: dcs_run
+  "AGM-65F":
+    groups: ["AGM-65F"]
+    dcs_names: ["AGM_65F"]
+    verified: true
+    source: dcs_run
+  "AGM-65G":
+    groups: ["AGM-65G"]
+    dcs_names: ["AGM_65G"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_AGM_65G_missiles": 0
+  "AGM-65H":
+    groups: ["2xAGM-65H", "3xAGM-65H", "AGM-65H"]
+    dcs_names: ["AGM_65H"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_AGM_65H_missiles": 0
+      "LAU_88_AGM_65H_2_L": 2
+      "LAU_88_AGM_65H_2_R": 2
+      "LAU_88_AGM_65H_3": 3
+      "{HB_F4EAGM-65H_LAU88_2x_Left}": 2
+      "{HB_F4EAGM-65H_LAU88_2x_Right}": 2
+      "{HB_F4EAGM-65H_LAU88_3x_Left}": 3
+      "{HB_F4EAGM-65H_LAU88_3x_Right}": 3
+      "{LAU_88A_AGM_65Hx3}": 3
+  "AGM-65K":
+    groups: ["2xAGM-65K", "3xAGM-65K", "AGM-65K"]
+    dcs_names: ["AGM_65K"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_AGM_65K_missiles": 0
+      "{907D835F-E650-4154-BAFD-C656882555C0}": 3
+      "{D7670BC7-881B-4094-906C-73879CF7EB27}": 2
+      "{D7670BC7-881B-4094-906C-73879CF7EB28}": 2
+      "{LAU_88A_AGM_65Kx3}": 3
+  "AGM-78A Standard ARM":
+    groups: ["AGM-78A Standard ARM"]
+    dcs_names: ["AGM_78A"]
+    verified: false
+    source: dcs_files
+  "AGM-78B Standard ARM":
+    groups: ["AGM-78B Standard ARM"]
+    dcs_names: ["AGM_78B"]
+    verified: false
+    source: dcs_files
+  "AGM-84A":
+    groups: ["8xAGM-84A", "AGM-84A"]
+    dcs_names: ["AGM_84A"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{46ACDCF8-5451-4E26-BDDB-E78D5830E93C}": 8
+  "AGM-84D":
+    groups: ["AGM-84D"]
+    dcs_names: ["AGM_84D"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{HSAB_4x_AGM84D_L}": 4
+      "{HSAB_4x_AGM84D_R}": 4
+  "AGM-84E SLAM":
+    groups: ["AGM-84E SLAM"]
+    dcs_names: ["AGM_84E"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_AGM_84E_missiles": 0
+  "AGM-84H SLAM-ER":
+    groups: ["AGM-84H SLAM-ER"]
+    dcs_names: ["AGM_84H"]
+    verified: true
+    source: dcs_run
+  "AGM-86C":
+    groups: ["20xAGM-86C", "6xAGM-86C", "8xAGM-86C", "AGM-86C"]
+    dcs_names: ["AGM_86C"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{20_x_AGM_86C}": 20
+      "{6_x_AGM_86C_MER}": 6
+      "{8_x_AGM_86C}": 8
+  "AGM-86D":
+    groups: ["20xAGM-86D", "6xAGM-86D", "8xAGM-86D", "AGM-86D"]
+    dcs_names: ["AGM_86"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{22906569-A97F-404B-BA4F-D96DBF94D05E}": 20
+      "{45447F82-01B5-4029-A572-9AAD28AF0275}": 6
+      "{8DCAF3A3-7FCF-41B8-BB88-58DEDA878EDE}": 8
+  "AGM-88C HARM":
+    groups: ["AGM-88C HARM"]
+    dcs_names: ["AGM_88"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_AGM_88C_missiles": 0
+  "ALARM":
+    groups: ["2 x ALARM", "ALARM"]
+    dcs_names: ["ALARM"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{07BE2D19-0E48-4B0B-91DA-5F6C8F9E3C75}": 2
+  "AM39 Exocet":
+    groups: ["AM39 Exocet"]
+    dcs_names: ["AM39"]
+    verified: false
+    source: dcs_files
+  "APKWS M151 (HE)":
+    groups: ["LAU-131 7xHE APKWS"]
+    dcs_names: ["AGR_20A"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{LAU-131 - 7 AGR-20A}": 7
+  "APKWS M282 (MPP)":
+    groups: ["LAU-131 7xMPP APKWS"]
+    dcs_names: ["AGR_20_M282"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{LAU-131 - 7 AGR-20 M282}": 7
+  "BGM-71D TOW ATGM":
+    groups: ["4 x BGM-71D TOW ATGM"]
+    dcs_names: ["TOW"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{3EA17AB0-A805-4D9E-8732-4CE00CB00F17}": 4
+  "BrahMos":
+    groups: ["BrahMos"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "Brimstone":
+    groups: ["Brimstone"]
+    dcs_names: []
+    verified: false
+    source: guess
+    counts:
+      "{JAS39_BRIMSTONE}": 3
+  "C-802AK":
+    groups: ["C-802AK"]
+    dcs_names: ["C_802AK"]
+    verified: true
+    source: dcs_run
+  "CM-400AKG":
+    groups: ["CM-400AKG"]
+    dcs_names: ["CM-400AKG"]
+    verified: false
+    source: catalogue
+  "CM-802AKG":
+    groups: ["CM-802AKG"]
+    dcs_names: ["CM-802AKG"]
+    verified: true
+    source: dcs_run
+  "GB-6":
+    groups: ["GB-6"]
+    dcs_names: ["GB-6", "GB-6-HE", "GB-6-SFW"]
+    verified: true
+    source: dcs_run
+  "GBU-10":
+    groups: ["2xGBU-10", "GBU-10"]
+    dcs_names: ["GBU_10"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_GBU_10_bombs": 0
+      "{62BE78B1-9258-48AE-B882-279534C0D278}": 2
+      "{CFT_L_GBU_10_x_2}": 2
+      "{CFT_R_GBU_10_x_2}": 2
+      "{HSAB_5x_GBU10}": 5
+      "{SUPERHORNET_PYLON_02_OB_IB_MK_2X_GBU-10}": 2
+      "{SUPERHORNET_PYLON_02_OB_MB_MK_2X_GBU-10}": 2
+      "{SUPERHORNET_PYLON_10_OB_IB_MK_2X_GBU-10}": 2
+      "{SUPERHORNET_PYLON_10_OB_MB_MK_2X_GBU-10}": 2
+  "GBU-12":
+    groups: ["2xGBU-12", "3xGBU-12", "GBU-12"]
+    dcs_names: ["GBU_12"]
+    verified: true
+    source: dcs_run
+    counts:
+      "BRU-42_3*GBU-12": 3
+      "DIS_GBU_12_DUAL_GDJ_II19_L": 2
+      "DIS_GBU_12_DUAL_GDJ_II19_R": 2
+      "Herc_Ammo_GBU_12_bombs": 0
+      "{89D000B0-0360-461A-AD83-FB727E2ABA98}": 2
+      "{AUF2_GBU12}": 2
+      "{B52H_BAY_3x_GBU12}": 3
+      "{BRU-42A_2*GBU-12_SIDE_LEFT}": 2
+      "{BRU-42A_2*GBU-12_SIDE_RIGHT}": 2
+      "{BRU-42A_3*GBU-12}": 3
+      "{BRU-42_2*GBU-12_LEFT}": 2
+      "{BRU-42_2*GBU-12_RIGHT}": 2
+      "{BRU-42_2xGBU-12_right}": 2
+      "{BRU33_2X_GBU-12}": 2
+      "{BRU42A_2_L*GBU12}": 2
+      "{BRU42A_2_R*GBU12}": 2
+      "{BRU42_2X_GBU-12_L}": 2
+      "{BRU42_2X_GBU-12_R}": 2
+      "{CFT_L_GBU_12_x_2}": 2
+      "{CFT_L_GBU_12_x_4}": 4
+      "{CFT_R_GBU_12_x_2}": 2
+      "{CFT_R_GBU_12_x_4}": 4
+      "{CSRL_GBU12}": 8
+      "{HB_A6E_GBU12_MER_2x_LEFT}": 2
+      "{HB_A6E_GBU12_MER_2x_RIGHT}": 2
+      "{HB_A6E_GBU12_TER_2x}": 2
+      "{HB_F4E_GBU-12_2x_SWA}": 2
+      "{HB_F4E_GBU-12_2x}": 2
+      "{HSAB_5x_GBU12}": 5
+      "{JAS39_BRU33_GBU12}": 2
+      "{M2KC_RAFAUT_GBU12}": 2
+      "{SUPERHORNET_PYLON_02_MB_MK_BR2_GBU-12}": 2
+      "{SUPERHORNET_PYLON_02_OB_IB_MK_2X_GBU-12}": 2
+      "{SUPERHORNET_PYLON_02_OB_MB_MK_2X_GBU-12}": 2
+      "{SUPERHORNET_PYLON_03_IB_MK_BR2_GBU-12}": 2
+      "{SUPERHORNET_PYLON_03_MB_MK_BR2_GBU-12}": 2
+      "{SUPERHORNET_PYLON_09_IB_MK_BR2_GBU-12}": 2
+      "{SUPERHORNET_PYLON_09_MB_MK_BR2_GBU-12}": 2
+      "{SUPERHORNET_PYLON_10_MB_MK_BR2_GBU-12}": 2
+      "{SUPERHORNET_PYLON_10_OB_IB_MK_2X_GBU-12}": 2
+      "{SUPERHORNET_PYLON_10_OB_MB_MK_2X_GBU-12}": 2
+      "{TER_9A_2L*GBU-12}": 2
+      "{TER_9A_2R*GBU-12}": 2
+  "GBU-15":
+    groups: ["GBU-15"]
+    dcs_names: ["GBU_15_V_1_B", "GBU_15_V_31_B", "HB_F4E_GBU15V1"]
+    verified: false
+    source: dcs_files
+  "GBU-16":
+    groups: ["2xGBU-16", "GBU-16"]
+    dcs_names: ["GBU_16"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_GBU_16_bombs": 0
+      "{88D49E04-78DF-4F08-B47E-B81247A9E3C5}": 3
+      "{BRU-42A_3*GBU-16}": 3
+      "{BRU-42_2*GBU-16_LEFT}": 2
+      "{BRU-42_2*GBU-16_RIGHT}": 2
+      "{BRU33_2X_GBU-16}": 2
+      "{JAS39_BRU33_GBU16}": 2
+      "{SUPERHORNET_PYLON_02_OB_IB_MK_2X_GBU-16}": 2
+      "{SUPERHORNET_PYLON_02_OB_MB_MK_2X_GBU-16}": 2
+      "{SUPERHORNET_PYLON_10_OB_IB_MK_2X_GBU-16}": 2
+      "{SUPERHORNET_PYLON_10_OB_MB_MK_2X_GBU-16}": 2
+  "GBU-24":
+    groups: ["GBU-24"]
+    dcs_names: ["GBU_24"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{SUPERHORNET_PYLON_02_OB_IB_MK_2X_GBU-24}": 2
+      "{SUPERHORNET_PYLON_02_OB_MB_MK_2X_GBU-24}": 2
+      "{SUPERHORNET_PYLON_10_OB_IB_MK_2X_GBU-24}": 2
+      "{SUPERHORNET_PYLON_10_OB_MB_MK_2X_GBU-24}": 2
+  "GBU-27":
+    groups: ["GBU-27"]
+    dcs_names: ["GBU_27"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{B2_GBU-27*4}": 4
+      "{B8C99F40-E486-4040-B547-6639172A5D57}": 4
+      "{CFT_R_GBU_27_x_2}": 2
+      "{EB969276-1922-4ED1-A5CB-18590F45D7FE}": 2
+  "GBU-31(V)1/B":
+    groups: ["8xGBU-31(V)1/B", "GBU-31(V)1/B"]
+    dcs_names: ["GBU_31"]
+    verified: true
+    source: dcs_run
+    counts:
+      "GBU-31*8": 8
+      "{CFT_L_GBU_31_x_2}": 2
+      "{CFT_R_GBU_31_x_2}": 2
+      "{CSRL_GBU31V1}": 8
+      "{HSAB_6x_GBU31V1_L}": 6
+      "{HSAB_6x_GBU31V1_R}": 6
+      "{SUPERHORNET_PYLON_02_OB_IB_MK_2X_GBU-31}": 2
+      "{SUPERHORNET_PYLON_02_OB_MB_MK_2X_GBU-31}": 2
+      "{SUPERHORNET_PYLON_10_OB_IB_MK_2X_GBU-31}": 2
+      "{SUPERHORNET_PYLON_10_OB_MB_MK_2X_GBU-31}": 2
+  "GBU-31(V)2/B":
+    groups: ["GBU-31(V)2/B"]
+    dcs_names: ["GBU_31_V_2B"]
+    verified: true
+    source: dcs_run
+  "GBU-31(V)3/B":
+    groups: ["8xGBU-31(V)3/B", "GBU-31(V)3/B"]
+    dcs_names: ["GBU_31_V_3B"]
+    verified: true
+    source: dcs_run
+    counts:
+      "GBU-31V3B*8": 8
+      "{CFT_L_GBU_31V3B_x_2}": 2
+      "{CFT_R_GBU_31V3B_x_2}": 2
+      "{CSRL_GBU31V3}": 8
+      "{HSAB_6x_GBU31V3_L}": 6
+      "{HSAB_6x_GBU31V3_R}": 6
+      "{SUPERHORNET_PYLON_02_OB_IB_MK_2X_GBU-31V}": 2
+      "{SUPERHORNET_PYLON_02_OB_MB_MK_2X_GBU-31V}": 2
+      "{SUPERHORNET_PYLON_10_OB_IB_MK_2X_GBU-31V}": 2
+      "{SUPERHORNET_PYLON_10_OB_MB_MK_2X_GBU-31V}": 2
+  "GBU-31(V)4/B":
+    groups: ["GBU-31(V)4/B"]
+    dcs_names: ["GBU_31_V_4B"]
+    verified: true
+    source: dcs_run
+  "GBU-32(V)2/B":
+    groups: ["GBU-32(V)2/B"]
+    dcs_names: ["GBU_32_V_2B"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{BRU55_2*GBU-32}": 2
+      "{SUPERHORNET_PYLON_02_MB_MK_BR55_2X_GBU-32}": 2
+      "{SUPERHORNET_PYLON_03_IB_MK_BR55_2X_GBU-32}": 2
+      "{SUPERHORNET_PYLON_09_IB_MK_BR55_2X_GBU-32}": 2
+      "{SUPERHORNET_PYLON_10_MB_MK_BR55_2X_GBU-32}": 2
+  "GBU-38":
+    groups: ["16xGBU-38", "2xGBU-38", "3xGBU-38", "GBU-38"]
+    dcs_names: ["GBU_38"]
+    verified: true
+    source: dcs_run
+    counts:
+      "GBU-38*16": 28
+      "Herc_Ammo_GBU_38_bombs": 0
+      "{B2_GBU-38*40}": 40
+      "{BRU-42_2*GBU-38_LEFT}": 2
+      "{BRU-42_2*GBU-38_RIGHT}": 2
+      "{BRU-42_3*GBU-38}": 3
+      "{BRU-70A_2*GBU-38_SIDE_LEFT}": 2
+      "{BRU-70A_2*GBU-38_SIDE_RIGHT}": 2
+      "{BRU-70A_3*GBU-38}": 3
+      "{BRU55_2*GBU-38}": 2
+      "{BRU57_2*GBU-38}": 2
+      "{CFT_L_GBU_38_x_3}": 3
+      "{CFT_R_GBU_38_x_3}": 3
+      "{CSRL_GBU38V1}": 8
+      "{HSAB_6x_GBU38V1_L}": 6
+      "{HSAB_6x_GBU38V1_R}": 6
+      "{HSAB_8x_GBU38V1_L}": 8
+      "{HSAB_8x_GBU38V1_R}": 8
+      "{JAS39_BRU33_GBU38}": 2
+      "{SECBM_3x_GBU38V1}": 3
+      "{SECBM_6x_GBU38V1}": 6
+      "{SUPERHORNET_PYLON_02_MB_MK_BR55_2X_GBU-38}": 2
+      "{SUPERHORNET_PYLON_02_OB_IB_MK_2X_GBU-38}": 2
+      "{SUPERHORNET_PYLON_02_OB_MB_MK_2X_GBU-38}": 2
+      "{SUPERHORNET_PYLON_03_IB_MK_BR55_2X_GBU-38}": 2
+      "{SUPERHORNET_PYLON_03_MB_MK_BR55_2X_GBU-38}": 2
+      "{SUPERHORNET_PYLON_09_IB_MK_BR55_2X_GBU-38}": 2
+      "{SUPERHORNET_PYLON_09_MB_MK_BR55_2X_GBU-38}": 2
+      "{SUPERHORNET_PYLON_10_MB_MK_BR55_2X_GBU-38}": 2
+      "{SUPERHORNET_PYLON_10_OB_IB_MK_2X_GBU-38}": 2
+      "{SUPERHORNET_PYLON_10_OB_MB_MK_2X_GBU-38}": 2
+  "GBU-39 SDB":
+    groups: ["GBU-39 SDB"]
+    dcs_names: ["GBU_39"]
+    verified: false
+    source: dcs_files
+    counts:
+      "{JAS39_SDB}": 4
+  "GBU-54B":
+    groups: ["2xGBU-54B", "3xGBU-54B", "GBU-54B"]
+    dcs_names: ["GBU_54_V_1B"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{BRU-70A_2*GBU-54_LEFT}": 2
+      "{BRU-70A_2*GBU-54_RIGHT}": 2
+      "{BRU-70A_2*GBU-54_SIDE_LEFT}": 2
+      "{BRU-70A_2*GBU-54_SIDE_RIGHT}": 2
+      "{BRU-70A_3*GBU-54}": 3
+      "{CFT_L_GBU_54_x_3}": 3
+      "{CFT_R_GBU_54_x_3}": 3
+      "{CSRL_GBU54V1}": 8
+      "{HSAB_8x_GBU54V1_L}": 8
+      "{HSAB_8x_GBU54V1_R}": 8
+      "{SECBM_3x_GBU54V1}": 3
+      "{SECBM_6x_GBU54V1}": 6
+  "GBU-8/B HOBOS":
+    groups: ["GBU-8/B HOBOS"]
+    dcs_names: ["GBU_8_B"]
+    verified: true
+    source: dcs_run
+  "HOT-3":
+    groups: ["HOT-3"]
+    dcs_names: ["HOT3_MBDA"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{CHAP_HOT3}": 4
+      "{HOT3_L2_M}": 2
+      "{HOT3_L2}": 2
+      "{HOT3_R2_M}": 2
+      "{HOT3_R2}": 2
+  "JDAM-ER":
+    groups: ["JDAM-ER"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "KAB-1500KR":
+    groups: ["KAB-1500KR"]
+    dcs_names: ["KAB_1500T"]
+    verified: true
+    source: dcs_run
+  "KAB-1500L":
+    groups: ["KAB-1500L"]
+    dcs_names: ["KAB_1500Kr"]
+    verified: true
+    source: dcs_run
+  "KAB-1500LG-Pr":
+    groups: ["KAB-1500LG-Pr"]
+    dcs_names: ["KAB_1500LG"]
+    verified: true
+    source: dcs_run
+  "KAB-500Kr":
+    groups: ["KAB-500Kr"]
+    dcs_names: ["KAB_500Kr"]
+    verified: true
+    source: dcs_run
+  "KAB-500LG":
+    groups: ["KAB-500LG"]
+    dcs_names: ["KAB_500"]
+    verified: true
+    source: dcs_run
+  "KAB-500S":
+    groups: ["KAB-500S"]
+    dcs_names: ["KAB_500S"]
+    verified: true
+    source: dcs_run
+  "KD-20":
+    groups: ["KD-20"]
+    dcs_names: ["KD_20"]
+    verified: true
+    source: dcs_run
+  "Kh-101":
+    groups: ["Kh-101"]
+    dcs_names: ["X_101"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{Tu160M2_Kh101x6}": 6
+  "Kh-20 (AS-3 Kangaroo)":
+    groups: ["Kh-20 (AS-3 Kangaroo)"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "Kh-22 (AS-4 Kitchen)":
+    groups: ["Kh-22 (AS-4 Kitchen)"]
+    dcs_names: ["X_22"]
+    verified: true
+    source: dcs_run
+  "Kh-22MA":
+    groups: ["Kh-22MA"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "Kh-22P":
+    groups: ["Kh-22P"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "Kh-25ML":
+    groups: ["Kh-25ML"]
+    dcs_names: ["X_25ML"]
+    verified: true
+    source: dcs_run
+  "Kh-25MP":
+    groups: ["Kh-25MP"]
+    dcs_names: ["Kh25MP_PRGS1VP"]
+    verified: true
+    source: dcs_run
+  "Kh-25MPU":
+    groups: ["Kh-25MPU"]
+    dcs_names: ["X_25MP"]
+    verified: true
+    source: dcs_run
+  "Kh-25MR":
+    groups: ["Kh-25MR"]
+    dcs_names: ["X_25MR"]
+    verified: true
+    source: dcs_run
+  "Kh-28":
+    groups: ["Kh-28"]
+    dcs_names: ["X_28"]
+    verified: false
+    source: catalogue
+  "Kh-29L":
+    groups: ["Kh-29L"]
+    dcs_names: ["X_29L"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_KH29L_missiles": 0
+  "Kh-29T":
+    groups: ["Kh-29T"]
+    dcs_names: ["X_29T"]
+    verified: true
+    source: dcs_run
+    counts:
+      "Herc_Ammo_KH29T_missiles": 0
+  "Kh-31A":
+    groups: ["Kh-31A"]
+    dcs_names: ["X_31A"]
+    verified: true
+    source: dcs_run
+  "Kh-31P":
+    groups: ["Kh-31P"]
+    dcs_names: ["X_31P"]
+    verified: true
+    source: dcs_run
+  "Kh-35":
+    groups: ["Kh-35"]
+    dcs_names: ["X_35"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{C42EE4C3-355C-4B83-8B22-B39430B8F4AE}": 6
+  "Kh-36 Grom-E1":
+    groups: ["Kh-36 Grom-E1"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "Kh-41 Moskit (Sunburn)":
+    groups: ["Kh-41 Moskit (Sunburn)"]
+    dcs_names: ["X_41"]
+    verified: false
+    source: catalogue
+  "Kh-555":
+    groups: ["Kh-555"]
+    dcs_names: ["X_555"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{CHAP_Kh555x6}": 6
+      "{CH_Kh555x6}": 6
+  "Kh-58U":
+    groups: ["Kh-58U"]
+    dcs_names: ["X_58"]
+    verified: true
+    source: dcs_run
+  "Kh-59M":
+    groups: ["Kh-59M"]
+    dcs_names: ["X_59M"]
+    verified: true
+    source: dcs_run
+  "Kh-59MK2 (AS-22 Kazoo)":
+    groups: ["Kh-59MK2 (AS-22 Kazoo)"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "Kh-65":
+    groups: ["Kh-65"]
+    dcs_names: ["X_65"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{0290F5DE-014A-4BB1-9843-D717749B1DED}": 6
+  "Kh-66 Grohm":
+    groups: ["Kh-66 Grohm"]
+    dcs_names: ["Kh-66_Grom"]
+    verified: true
+    source: dcs_run
+  "Kormoran":
+    groups: ["Kormoran"]
+    dcs_names: ["Kormoran"]
+    verified: true
+    source: dcs_run
+  "KSR-2":
+    groups: ["KSR-2"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "KSR-2P (passive)":
+    groups: ["KSR-2P (passive)"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "KSR-5":
+    groups: ["KSR-5"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "KSR-5P (passive)":
+    groups: ["KSR-5P (passive)"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "LD-10":
+    groups: ["LD-10", "LD-10 x 2"]
+    dcs_names: ["LD-10"]
+    verified: true
+    source: dcs_run
+    counts:
+      "DIS_LD-10_DUAL_L": 2
+      "DIS_LD-10_DUAL_R": 2
+  "LS-6":
+    groups: ["LS-6"]
+    dcs_names: ["LS_6", "LS_6_100", "LS_6_500"]
+    verified: true
+    source: dcs_run
+    counts:
+      "DIS_LS_6_100_DUAL_L": 2
+      "DIS_LS_6_100_DUAL_R": 2
+      "DIS_LS_6_250_DUAL_L": 2
+      "DIS_LS_6_250_DUAL_R": 2
+  "MAR-1 High Speed Anti-Radiation Missile":
+    groups: ["MAR-1 High Speed Anti-Radiation Missile"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "RB-04E":
+    groups: ["RB-04E"]
+    dcs_names: ["Rb 04E", "Rb 04E (for A.I.)"]
+    verified: true
+    source: dcs_run
+  "RB-15F":
+    groups: ["RB-15F"]
+    dcs_names: ["Rb 15F", "Rb 15F (for A.I.)"]
+    verified: true
+    source: dcs_run
+  "RBS-15 Mk4":
+    groups: ["RBS-15 Mk4"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "S-25L":
+    groups: ["S-25L"]
+    dcs_names: ["S_25L"]
+    verified: true
+    source: dcs_run
+  "Sea Eagle":
+    groups: ["Sea Eagle"]
+    dcs_names: ["Sea_Eagle"]
+    verified: true
+    source: dcs_run
+  "Spike-ER":
+    groups: ["Spike-ER"]
+    dcs_names: ["SPIKE_ER", "SPIKE_ER2"]
+    verified: false
+    source: dcs_files
+    counts:
+      "4xSPIKE_ER": 4
+  "Storm Shadow":
+    groups: ["Storm Shadow"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "Taurus KEPD-350":
+    groups: ["Taurus KEPD-350"]
+    dcs_names: []
+    verified: false
+    source: guess
+  "Vikhr":
+    groups: ["Vikhr * 8"]
+    dcs_names: ["Vikhr_M"]
+    verified: true
+    source: dcs_run
+    counts:
+      "{F789E86A-EE2E-4E6B-B81E-D5E5F903B6ED}": 8
+  "YJ-12":
+    groups: ["YJ-12"]
+    dcs_names: ["YJ-12"]
+    verified: true
+    source: dcs_run
+  "YJ-83K":
+    groups: ["YJ-83K"]
+    dcs_names: ["YJ-83K"]
+    verified: true
+    source: dcs_run

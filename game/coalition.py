@@ -9,6 +9,7 @@ from game.campaignloader.defaultsquadronassigner import DefaultSquadronAssigner
 from game.commander import TheaterCommander
 from game.commander.missionscheduler import MissionScheduler
 from game.income import Income
+from game.munitions.stock import MunitionsStock, deliver_if_due
 from game.navmesh import NavMesh
 from game.orderedset import OrderedSet
 from game.procurement import AircraftProcurementRequest, ProcurementAi
@@ -44,6 +45,10 @@ class Coalition:
         self.air_wing = AirWing(player, game, self.faction)
         self.armed_forces = ArmedForces(self.faction)
         self.transfers = PendingTransfers(game, player)
+        #: Limited precision munitions. Only the player's side has a stock.
+        self.munitions: Optional[MunitionsStock] = (
+            MunitionsStock() if player.is_blue else None
+        )
 
         # Late initialized because the two coalitions in the game are mutually
         # dependent, so must be both constructed before this property can be set.
@@ -112,12 +117,21 @@ class Coalition:
     def __setstate__(self, state: dict[str, Any]) -> None:
         # Migration: Convert old boolean player values to Player enum
         if "player" in state and isinstance(state["player"], bool):
-            from game.theater.player import Player
-
+            # Player is imported at module level; a local import here would make
+            # it a local name for the whole method.
             if state["player"]:
                 state["player"] = Player.BLUE
             else:
                 state["player"] = Player.RED
+
+        # Saves from before limited precision munitions have no stock.
+        if "munitions" not in state:
+            player = state.get("player")
+            state["munitions"] = (
+                MunitionsStock()
+                if isinstance(player, Player) and player.is_blue
+                else None
+            )
 
         self.__dict__.update(state)
 
@@ -171,6 +185,9 @@ class Coalition:
         # coalition-specific turn-end happens before the theater-wide turn-end, so this
         # is handled correctly.
         self.transfers.perform_transfers()
+
+        if self.player.is_blue:
+            deliver_if_due(self.game)
 
     def preinit_turn_0(self, squadrons_start_full: bool) -> None:
         """Runs final Coalition initialization.

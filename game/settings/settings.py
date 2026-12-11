@@ -63,6 +63,7 @@ AI_DIFFICULTY_SECTION = "AI Difficulty"
 MISSION_DIFFICULTY_SECTION = "Mission Difficulty"
 MISSION_RESTRICTIONS_SECTION = "Mission Restrictions"
 CAMPAIGN_DIFFICULTY_SECTION = "Campaign Difficulty"
+LIMITED_MUNITIONS_SECTION = "Limited precision munitions"
 
 CAMPAIGN_MANAGEMENT_PAGE = "Campaign Management"
 
@@ -212,6 +213,54 @@ class Settings:
             "random 20-30% of its front-line vehicles. Reserve vehicles are not "
             "affected. Income and deliveries still arrive as normal. A warning "
             "is shown before the turn is skipped. The enemy is never penalised."
+        ),
+    )
+    # Limited precision munitions
+    limited_precision_munitions: bool = boolean_option(
+        "Limited precision munitions (player only)",
+        page=DIFFICULTY_PAGE,
+        section=LIMITED_MUNITIONS_SECTION,
+        default=False,
+        detail=(
+            "If checked, your side has a limited stock of guided air-to-ground "
+            "weapons (Mavericks, Shrikes, laser-guided bombs and so on), shared by "
+            "all your squadrons. HQ tops the stock up every few turns. The "
+            "Munitions box next to Pass Turn shows the stock and the next "
+            "delivery. The enemy is never limited. The weapons that count are "
+            "listed in resources/munitions/limited_munitions.yaml."
+        ),
+    )
+    munitions_delivery_interval: int = bounded_int_option(
+        "HQ delivery every N turns",
+        page=DIFFICULTY_PAGE,
+        section=LIMITED_MUNITIONS_SECTION,
+        default=5,
+        min=1,
+        max=50,
+        detail="How often HQ delivers more precision munitions.",
+    )
+    munitions_default_starting_stock: int = bounded_int_option(
+        "Default starting stock per weapon",
+        page=DIFFICULTY_PAGE,
+        section=LIMITED_MUNITIONS_SECTION,
+        default=16,
+        min=0,
+        max=1000,
+        detail=(
+            "Starting stock of each limited weapon the campaign file doesn't "
+            "set itself (limited_munitions: starting_stock)."
+        ),
+    )
+    munitions_default_delivery: int = bounded_int_option(
+        "Default delivery per weapon",
+        page=DIFFICULTY_PAGE,
+        section=LIMITED_MUNITIONS_SECTION,
+        default=4,
+        min=0,
+        max=1000,
+        detail=(
+            "How many of each limited weapon an HQ delivery brings, for weapons "
+            "the campaign file doesn't set itself (limited_munitions: delivery)."
         ),
     )
 

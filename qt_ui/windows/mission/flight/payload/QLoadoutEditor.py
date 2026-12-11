@@ -21,6 +21,7 @@ from game import Game
 from game.ato.flight import Flight
 from game.ato.flightmember import FlightMember
 from game.data.weapons import Pylon
+from game.munitions.fitting import loadout_stock
 from game.persistency import payloads_dir
 from qt_ui.blocksignals import block_signals
 from qt_ui.windows.mission.flight.payload.QPylonEditor import QPylonEditor
@@ -46,7 +47,9 @@ class QLoadoutEditor(QGroupBox):
                 QSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             )
             layout.addWidget(label, i, 0)
-            layout.addWidget(QPylonEditor(game, flight, flight_member, pylon), i, 1)
+            pylon_editor = QPylonEditor(game, flight, flight_member, pylon)
+            pylon_editor.weapon_combo.currentIndexChanged.connect(self.refresh_stock)
+            layout.addWidget(pylon_editor, i, 1)
 
         vbox.addLayout(layout)
 
@@ -68,9 +71,16 @@ class QLoadoutEditor(QGroupBox):
 
         for pylon_editor in self.iter_pylon_editors():
             pylon_editor.set_from(self.flight_member.loadout)
+        self.refresh_stock()
 
     def iter_pylon_editors(self) -> Iterator[QPylonEditor]:
         yield from self.findChildren(QPylonEditor)
+
+    def refresh_stock(self) -> None:
+        """Update every pylon's "N left" counts after any loadout change."""
+        stock = loadout_stock(self.flight, self.flight_member)
+        for pylon_editor in self.iter_pylon_editors():
+            pylon_editor.refresh_stock(stock)
 
     def set_flight_member(self, flight_member: FlightMember) -> None:
         self.flight_member = flight_member
@@ -78,6 +88,7 @@ class QLoadoutEditor(QGroupBox):
             self.setChecked(self.flight_member.use_custom_loadout)
         for pylon_editor in self.iter_pylon_editors():
             pylon_editor.set_flight_member(flight_member)
+        self.refresh_stock()
 
     def _backup_payloads(self) -> None:
         ac_id = self.flight.unit_type.dcs_unit_type.id
@@ -164,6 +175,7 @@ class QLoadoutEditor(QGroupBox):
         if not self.isChecked():
             for pylon_editor in self.iter_pylon_editors():
                 pylon_editor.set_from(self.flight_member.loadout)
+        self.refresh_stock()
 
 
 @dataclass

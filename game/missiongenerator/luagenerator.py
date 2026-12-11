@@ -291,6 +291,12 @@ class LuaGenerator:
                 "engagementRangeMeters", str(escort.engagement_range_meters)
             )
 
+        if self.mission_data.munitions_loaded:
+            # Player aircraft carrying limited precision munitions; the mission
+            # script reports what they still carry when they land and at the end.
+            tracked = lua_data.add_item("MunitionsTracked")
+            tracked.set_data_array(sorted(self.mission_data.munitions_loaded))
+
         trigger = TriggerStart(comment="Set DCS Retribution data")
         trigger.add_action(DoScript(String(lua_data.create_operations_lua())))
         self.mission.triggerrules.triggers.append(trigger)

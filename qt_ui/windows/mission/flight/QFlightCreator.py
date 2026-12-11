@@ -2,6 +2,7 @@ from typing import Optional, Type
 
 from PySide6.QtCore import Qt, Signal, QEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QLabel,
@@ -20,6 +21,14 @@ from game.ato.flight import Flight
 from game.ato.flightroster import FlightRoster
 from game.ato.flightmember import apply_default_player_laser_code
 from game.ato.loadouts import Loadout
+from game.munitions.fitting import (
+    FitResult,
+    SEAD_TASKS,
+    fit_for_flight,
+    fit_summary,
+    has_arm,
+)
+from game.munitions.stock import munitions_enabled
 from game.ato.package import Package
 from game.ato.starttype import StartType
 from game.squadrons.squadron import Squadron
@@ -101,6 +110,16 @@ class QFlightCreator(QDialog):
         hbox.addWidget(QLabel("Loadout:"))
         hbox.addWidget(self.loadout_selector)
         layout.addLayout(hbox)
+
+        self.unguided_only = QCheckBox("No precision munitions (unguided only)")
+        self.unguided_only.setToolTip(
+            "Swap every precision munition in the chosen loadout for unguided "
+            "weapons (bombs, cluster bombs or rockets), keeping your stock for "
+            "other flights."
+        )
+        self.unguided_option = is_ownfor and munitions_enabled(game)
+        self.unguided_only.setVisible(self.unguided_option)
+        layout.addWidget(self.unguided_only, alignment=Qt.AlignmentFlag.AlignRight)
 
         required_start_type = None
         squadron = self.squadron_selector.currentData()
@@ -218,15 +237,45 @@ class QFlightCreator(QDialog):
             roster=roster,
         )
 
-        for member in flight.iter_members():
+        members = list(flight.iter_members())
+        unguided_only = self.unguided_option and self.unguided_only.isChecked()
+        flight.unguided_only = unguided_only
+        fit = fit_for_flight(
+            flight,
+            self.current_loadout(),
+            len(members),
+            members,
+            unguided_only=unguided_only,
+        )
+        for member in members:
             apply_default_player_laser_code(
                 member, self.game.settings, self.game.laser_code_registry
             )
-            member.loadout = self.current_loadout()
+            member.loadout = fit.loadout
+        if not unguided_only:
+            # Asking for unguided weapons isn't a shortage worth a warning.
+            self.warn_about_stock(flight, fit)
 
         # noinspection PyUnresolvedReferences
         self.created.emit(flight)
         self.accept()
+
+    def warn_about_stock(self, flight: Flight, fit: FitResult) -> None:
+        """Tell the player when their munitions stock changed the loadout."""
+        if not fit.changed:
+            return
+        text = (
+            "There aren't enough precision munitions in stock for this loadout on "
+            f"every aircraft, so these pylons were changed:\n\n{fit_summary(fit)}"
+        )
+        if flight.flight_type in SEAD_TASKS and not has_arm(fit.loadout):
+            text += (
+                "\n\nThis SEAD flight has no anti-radiation missiles. Plan it "
+                "anyway only if you mean to."
+            )
+        QMessageBox.warning(
+            self, "Not enough munitions", text, QMessageBox.StandardButton.Ok
+        )
 
     def on_aircraft_changed(self, index: int) -> None:
         new_aircraft = self.aircraft_selector.itemData(index)

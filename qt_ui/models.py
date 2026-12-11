@@ -186,6 +186,9 @@ class PackageModel(QAbstractListModel):
             self.beginRemoveRows(QModelIndex(), index, index)
             self.package.remove_flight(flight)
             self.endRemoveRows()
+            # The flight's client slots and weapons are gone with it.
+            # noinspection PyUnresolvedReferences
+            self.game_model.ato_model.client_slots_changed.emit()
             self.update_tot()
             self.game_model.release_freq(flight.frequency)
             self.game_model.release_tacan(flight.tacan)

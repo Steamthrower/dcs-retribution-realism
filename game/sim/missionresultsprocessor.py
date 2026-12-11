@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from game.debriefing import Debriefing
 from game.ground_forces.combat_stance import CombatStance
+from game.munitions.reconcile import commit_munitions
 from game.profiling import logged_duration
 from game.theater import ControlPoint
 from .gameupdateevents import GameUpdateEvents
@@ -27,6 +28,8 @@ class MissionResultsProcessor:
         with logged_duration("Committing mission results"):
             with logged_duration("commit_air_losses"):
                 self.commit_air_losses(debriefing)
+            with logged_duration("commit_munitions"):
+                self.commit_munitions(debriefing)
             with logged_duration("commit_pilot_experience"):
                 self.commit_pilot_experience()
             with logged_duration("commit_front_line_losses"):
@@ -75,6 +78,11 @@ class MissionResultsProcessor:
             logging.info(f"{aircraft} destroyed from {squadron}")
             squadron.owned_aircraft -= 1
             squadron.destroyed_aircraft += 1
+
+    def commit_munitions(self, debriefing: Debriefing) -> None:
+        """Take the limited precision munitions the mission used up out of the
+        player's stock, and return the rest."""
+        commit_munitions(self.game, debriefing)
 
     @staticmethod
     def _commit_pilot_experience(ato: AirTaskingOrder) -> None:

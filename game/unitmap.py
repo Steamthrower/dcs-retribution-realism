@@ -60,6 +60,9 @@ class AirliftUnits:
 class UnitMap:
     def __init__(self) -> None:
         self.aircraft: Dict[str, FlyingUnit] = {}
+        #: Limited precision munitions each player aircraft took off with, by DCS
+        #: unit name: munition name -> rounds.
+        self.munitions_loaded: Dict[str, Dict[str, int]] = {}
         self.airfields: Dict[str, Airfield] = {}
         self.front_line_units: Dict[str, FrontLineUnit] = {}
         self.motorpool_units: Dict[str, FrontLineUnit] = {}

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time
 from typing import List, Optional
 
@@ -49,6 +49,7 @@ from ..campaignloader.campaigncarrierconfig import CampaignCarrierConfig
 from ..campaignloader.campaigngroundconfig import TgoConfig
 from ..data.groups import GroupTask
 from ..data.units import UnitClass
+from ..munitions.stock import MunitionsCampaignConfig, MunitionsStock
 from ..dcs.shipunittype import ShipUnitType
 from ..profiling import logged_duration
 from ..settings import Settings
@@ -69,6 +70,10 @@ class GeneratorSettings:
     tgo_config: TgoConfig
     carrier_config: CampaignCarrierConfig
     squadrons_start_full: bool
+    #: The campaign's limited_munitions block (player starting stock, deliveries).
+    munitions_config: MunitionsCampaignConfig = field(
+        default_factory=MunitionsCampaignConfig
+    )
 
 
 @dataclass
@@ -167,6 +172,7 @@ class GameGenerator:
             )
 
             GroundObjectGenerator(game, self.generator_settings).generate()
+        game.blue.munitions = MunitionsStock(self.generator_settings.munitions_config)
         game.settings.version = VERSION
         return game
 

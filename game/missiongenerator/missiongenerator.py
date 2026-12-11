@@ -139,6 +139,7 @@ class MissionGenerator:
         output.parent.mkdir(parents=True, exist_ok=True)
         self.mission.save(output)
 
+        self.unit_map.munitions_loaded = dict(self.mission_data.munitions_loaded)
         return self.unit_map
 
     @staticmethod

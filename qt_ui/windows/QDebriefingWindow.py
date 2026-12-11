@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from game.debriefing import Debriefing
+from game.munitions.reconcile import debrief_lines
 from game.theater import Player
 from qt_ui.windows.GameUpdateSignal import GameUpdateSignal
 
@@ -94,6 +95,17 @@ class QDebriefingWindow(QDialog):
         pixmap = QPixmap("./resources/ui/debriefing.png")
         header.setPixmap(pixmap)
         layout.addWidget(header)
+
+        munitions = debriefing.munitions
+        if munitions is not None:
+            box = QGroupBox("Precision munitions")
+            box_layout = QVBoxLayout()
+            for line in debrief_lines(munitions, debriefing.game):
+                label = QLabel(line)
+                label.setWordWrap(True)
+                box_layout.addWidget(label)
+            box.setLayout(box_layout)
+            layout.addWidget(box)
 
         title = QLabel("<b>Casualty report</b>")
         layout.addWidget(title)

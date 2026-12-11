@@ -14,6 +14,13 @@ if TYPE_CHECKING:
     from .flight import Flight
 
 
+def _stock_fitted(flight: Flight, loadout: Loadout, aircraft: int) -> Loadout:
+    """The default loadout, changed if the player's munitions stock is short."""
+    from game.munitions.fitting import fitted_loadout
+
+    return fitted_loadout(flight, loadout, aircraft)
+
+
 class FlightMembers(IFlightRoster):
     def __init__(self, flight: Flight, initial_size: int = 0) -> None:
         self.flight = flight
@@ -27,7 +34,7 @@ class FlightMembers(IFlightRoster):
     @staticmethod
     def from_roster(flight: Flight, roster: FlightRoster) -> FlightMembers:
         members = FlightMembers(flight)
-        loadout = Loadout.default_for(flight)
+        loadout = _stock_fitted(flight, Loadout.default_for(flight), len(roster.pilots))
         if flight.squadron.aircraft.variant_id == "F-15I Ra'am":
             loadout.pylons[16] = Weapon.with_clsid("{IDF_MODS_PROJECT_F-15I_Raam_Dome}")
         members.members = [FlightMember(p, loadout) for p in roster.pilots]
@@ -63,7 +70,9 @@ class FlightMembers(IFlightRoster):
         if self.max_size:
             loadout = self.members[0].loadout.clone()
         else:
-            loadout = Loadout.default_for(self.flight)
+            loadout = _stock_fitted(
+                self.flight, Loadout.default_for(self.flight), new_size
+            )
         if self.flight.squadron.aircraft.variant_id == "F-15I Ra'am":
             loadout.pylons[16] = Weapon.with_clsid("{IDF_MODS_PROJECT_F-15I_Raam_Dome}")
         for _ in range(new_size - self.max_size):

@@ -17,9 +17,12 @@ from dcs.unitgroup import FlyingGroup
 from game.ato import Flight, FlightType
 from game.ato.flightplans.shiprecoverytanker import RecoveryTankerFlightPlan
 from game.callsigns import callsign_for_support_unit
+from game.ato.loadouts import Loadout
 from game.data.weapons import Pylon, Weapon, WeaponType
 from game.lasercodes.lasercode import LaserCode
 from game.missiongenerator.logisticsgenerator import LogisticsGenerator
+from game.munitions.catalog import munition_catalog
+from game.munitions.fitting import loadout_rounds, stock_tracked
 from game.missiongenerator.missiondata import MissionData, AwacsInfo, TankerInfo
 from game.radio.radios import RadioFrequency, RadioRegistry
 from game.radio.tacan import (
@@ -443,6 +446,16 @@ class FlightGroupConfigurator:
                 member.weapon_laser_code,
             )
             pylon.equip(unit, weapon, settings)
+        self.record_munitions(unit, loadout)
+
+    def record_munitions(self, unit: FlyingUnit, loadout: Loadout) -> None:
+        """Note the limited precision munitions this aircraft takes off with, so
+        what it brings back can be returned to stock after the mission."""
+        if not stock_tracked(self.flight.coalition):
+            return
+        rounds = loadout_rounds(loadout, munition_catalog())
+        if rounds:
+            self.mission_data.munitions_loaded[unit.name] = dict(rounds)
 
     @staticmethod
     def _merge_laser_code(

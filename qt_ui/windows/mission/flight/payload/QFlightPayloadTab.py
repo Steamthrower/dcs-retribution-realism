@@ -16,6 +16,7 @@ from game import Game
 from game.ato.flight import Flight
 from game.ato.flightmember import FlightMember
 from game.ato.loadouts import Loadout
+from game.munitions.fitting import fitted_loadout, stock_tracked
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
 from qt_ui.widgets.combos.QSquadronLiverySelector import SquadronLiverySelector
 from .QLoadoutEditor import QLoadoutEditor
@@ -211,6 +212,19 @@ class QFlightPayloadTab(QFrame):
         )
         self.loadout_selector.currentIndexChanged.connect(self.on_new_loadout)
         layout.addWidget(self.loadout_selector)
+
+        self.unguided_only_checkbox = QCheckBox(
+            "No precision munitions (unguided only)"
+        )
+        self.unguided_only_checkbox.setToolTip(
+            "Swap every precision munition in this flight's loadout for unguided "
+            "weapons (bombs, cluster bombs or rockets), keeping your stock for "
+            "other flights. Custom loadouts aren't changed."
+        )
+        self.unguided_only_checkbox.setChecked(self.flight.unguided_only)
+        self.unguided_only_checkbox.setVisible(stock_tracked(self.flight.coalition))
+        self.unguided_only_checkbox.toggled.connect(self.on_unguided_only_toggled)
+        layout.addWidget(self.unguided_only_checkbox)
         layout.addWidget(self.payload_editor, stretch=3)
         layout.addWidget(docsText)
 
@@ -262,11 +276,37 @@ class QFlightPayloadTab(QFrame):
             return Loadout.empty_loadout()
         return loadout
 
+    def stock_fitted(self, loadout: Loadout) -> Loadout:
+        """A preset loadout, changed if the munitions stock is short."""
+        if self.flight.use_same_loadout_for_all_members:
+            replacing = list(self.flight.roster.members)
+        else:
+            replacing = [self.member_selector.selected_member]
+        return fitted_loadout(self.flight, loadout, len(replacing), replacing)
+
     def on_new_loadout(self, index: int) -> None:
-        loadout = self.loadout_at(index)
+        loadout = self.stock_fitted(self.loadout_at(index))
         self.member_selector.selected_member.loadout = loadout
         if self.flight.use_same_loadout_for_all_members:
             self.flight.roster.use_same_loadout_for_all_members()
+        self.payload_editor.reset_pylons()
+
+    def on_unguided_only_toggled(self, checked: bool) -> None:
+        """Refit the flight's preset loadouts with or without precision munitions."""
+        self.flight.unguided_only = checked
+        if self.flight.use_same_loadout_for_all_members:
+            if not self.member_selector.selected_member.loadout.is_custom:
+                self.on_new_loadout(self.loadout_selector.currentIndex())
+            return
+        for member in self.flight.roster.members:
+            if member.loadout.is_custom:
+                continue
+            index = self.loadout_selector.findText(member.loadout.name)
+            if index < 0:
+                continue
+            member.loadout = fitted_loadout(
+                self.flight, self.loadout_at(index), 1, [member]
+            )
         self.payload_editor.reset_pylons()
 
     def on_custom_toggled(self, use_custom: bool) -> None:
@@ -276,7 +316,7 @@ class QFlightPayloadTab(QFrame):
         if use_custom:
             member.loadout = member.loadout.derive_custom("Custom")
         else:
-            member.loadout = self.current_loadout()
+            member.loadout = self.stock_fitted(self.current_loadout())
             self.payload_editor.reset_pylons()
         if self.flight.use_same_loadout_for_all_members:
             self.flight.roster.use_same_loadout_for_all_members()

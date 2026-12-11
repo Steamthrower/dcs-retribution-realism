@@ -25,6 +25,7 @@ from game.ato.flightwaypoint import FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
 from game.utils import feet
 from game.ato.loadouts import Loadout
+from game.munitions.fitting import fitted_loadout
 from game.ato.package import Package
 from game.theater import Player
 from qt_ui.windows.mission.flight.waypoints.QFlightWaypointList import (
@@ -280,10 +281,23 @@ class QFlightWaypointTab(QFrame):
                     str(ex),
                     QMessageBox.StandardButton.Ok,
                 )
-            for member in self.flight.iter_members():
-                if not member.loadout.is_custom:
-                    member.loadout = Loadout.default_for(self.flight)
-                    self.loadout_changed.emit()
+            replacing = [
+                m for m in self.flight.iter_members() if not m.loadout.is_custom
+            ]
+            if replacing:
+                loadout = fitted_loadout(
+                    self.flight,
+                    Loadout.default_for(self.flight),
+                    len(replacing),
+                    replacing,
+                )
+                for member in replacing:
+                    member.loadout = (
+                        loadout
+                        if self.flight.use_same_loadout_for_all_members
+                        else loadout.clone()
+                    )
+                self.loadout_changed.emit()
             self.flight_waypoint_list.update_list()
             self.on_change()
 
