@@ -135,19 +135,27 @@ class ProcurementAi:
     def affordable_ground_unit_of_class(
         self, budget: float, unit_class: UnitClass
     ) -> Optional[GroundUnitType]:
-        faction_units = set(self.faction.frontline_units) | set(
-            self.faction.artillery_units
-        )
-        of_class = {u for u in faction_units if u.unit_class is unit_class}
-
-        # faction has no access to needed unit type, take a random unit
-        if not of_class:
-            of_class = faction_units
-
+        # Only units of the wanted class. There is deliberately no "random unit"
+        # fallback: the caller moves on to the next most-needed class instead.
+        of_class = [
+            u for u in self.front_line_buyable_units() if u.unit_class is unit_class
+        ]
         affordable_units = [u for u in of_class if u.price <= budget]
         if not affordable_units:
             return None
         return random.choice(affordable_units)
+
+    def front_line_buyable_units(self) -> set[GroundUnitType]:
+        """Units the procurement AI can buy for the front line."""
+        return set(self.faction.frontline_units) | set(self.faction.artillery_units)
+
+    def front_line_buyable_classes(self) -> set[UnitClass]:
+        """Unit classes the procurement AI can actually buy for the front line.
+
+        Unlike Faction.has_access_to_unit_class this ignores air defence, infantry,
+        naval, missile and preset group units, which can't be bought here.
+        """
+        return {u.unit_class for u in self.front_line_buyable_units()}
 
     def reinforce_front_line(self, budget: float) -> float:
         if not self.faction.frontline_units and not self.faction.artillery_units:
@@ -160,8 +168,11 @@ class ProcurementAi:
             if cp is None:
                 break
 
-            most_needed_type = self.most_needed_unit_class(cp)
-            unit = self.affordable_ground_unit_of_class(budget, most_needed_type)
+            unit: Optional[GroundUnitType] = None
+            for unit_class in self.unit_classes_by_need(cp):
+                unit = self.affordable_ground_unit_of_class(budget, unit_class)
+                if unit is not None:
+                    break
             if unit is None:
                 # Can't afford any more units.
                 break
@@ -171,30 +182,39 @@ class ProcurementAi:
 
         return budget
 
-    def most_needed_unit_class(self, cp: ControlPoint) -> UnitClass:
-        worst_balanced: Optional[UnitClass] = None
-        worst_fulfillment = math.inf
-        for unit_class in UnitClass:
-            if not self.faction.has_access_to_unit_class(unit_class):
-                continue
+    def unit_classes_by_need(self, cp: ControlPoint) -> list[UnitClass]:
+        """Front-line buyable unit classes, most needed first.
 
+        Classes with a doctrine weight come first, ordered by how far their share of
+        the base's front-line force (by cost) is below target. Targets are shared out
+        among the classes the faction can actually buy, so a missing class's share is
+        spread over the others rather than left as a gap. Tanks follow as the last
+        resort, then any other buyable class, so buying never stalls while a
+        buyable unit is affordable.
+        """
+        buyable = self.front_line_buyable_classes()
+        ratios = self.faction.doctrine.ground_unit_procurement_ratios.ratios
+        weights = {c: w for c, w in ratios.items() if c in buyable and w > 0}
+        total_weight = sum(weights.values())
+
+        ranked: list[tuple[float, int, UnitClass]] = []
+        for index, (unit_class, weight) in enumerate(weights.items()):
+            desired_ratio = weight / total_weight
             current_ratio = self.cost_ratio_of_ground_unit(cp, unit_class)
-            desired_ratio = (
-                self.faction.doctrine.ground_unit_procurement_ratios.for_unit_class(
-                    unit_class
-                )
-            )
-            if not desired_ratio:
-                continue
-            if current_ratio >= desired_ratio:
-                continue
             fulfillment = current_ratio / desired_ratio
-            if fulfillment < worst_fulfillment:
-                worst_fulfillment = fulfillment
-                worst_balanced = unit_class
-        if worst_balanced is None:
-            return UnitClass.TANK
-        return worst_balanced
+            ranked.append((fulfillment, index, unit_class))
+        ranked.sort()
+
+        ordered = [unit_class for _, _, unit_class in ranked]
+        if UnitClass.TANK not in ordered:
+            ordered.append(UnitClass.TANK)
+        ordered.extend(
+            sorted((c for c in buyable if c not in ordered), key=lambda c: c.value)
+        )
+        return ordered
+
+    def most_needed_unit_class(self, cp: ControlPoint) -> UnitClass:
+        return self.unit_classes_by_need(cp)[0]
 
     @staticmethod
     def fulfill_aircraft_request(

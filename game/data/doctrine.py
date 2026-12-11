@@ -129,6 +129,24 @@ class Doctrine:
         )
 
 
+#: Front-line buying ratios shared by every doctrine, by cost: armour-heavy, with gun
+#: AAA and SHORAD to protect the tanks. 55% tanks, 15% APC/IFV, 20% AAA/SHORAD and
+#: 10% artillery/ATGM/recon. Classes a faction can't buy for the front line are left
+#: out and their share is spread over the rest (see ProcurementAi).
+ARMOUR_HEAVY_GROUND_UNIT_PROCUREMENT_RATIOS = GroundUnitProcurementRatios(
+    {
+        UnitClass.TANK: 55,
+        UnitClass.APC: 7.5,
+        UnitClass.IFV: 7.5,
+        UnitClass.AAA: 10,
+        UnitClass.SHORAD: 10,
+        UnitClass.ARTILLERY: 5,
+        UnitClass.ATGM: 2.5,
+        UnitClass.RECON: 2.5,
+    }
+)
+
+
 MODERN_DOCTRINE = Doctrine(
     "modern",
     cap=True,
@@ -155,17 +173,7 @@ MODERN_DOCTRINE = Doctrine(
     cap_engagement_range=nautical_miles(50),
     cas_duration=timedelta(minutes=30),
     sweep_distance=nautical_miles(60),
-    ground_unit_procurement_ratios=GroundUnitProcurementRatios(
-        {
-            UnitClass.TANK: 3,
-            UnitClass.ATGM: 2,
-            UnitClass.APC: 2,
-            UnitClass.IFV: 3,
-            UnitClass.ARTILLERY: 1,
-            UnitClass.SHORAD: 2,
-            UnitClass.RECON: 1,
-        }
-    ),
+    ground_unit_procurement_ratios=ARMOUR_HEAVY_GROUND_UNIT_PROCUREMENT_RATIOS,
     rtb_speed=knots(500),
     sead_escort_spacing=feet(1000),
     escort_spacing=feet(2000),
@@ -199,17 +207,7 @@ COLDWAR_DOCTRINE = Doctrine(
     cap_engagement_range=nautical_miles(35),
     cas_duration=timedelta(minutes=30),
     sweep_distance=nautical_miles(40),
-    ground_unit_procurement_ratios=GroundUnitProcurementRatios(
-        {
-            UnitClass.TANK: 4,
-            UnitClass.ATGM: 2,
-            UnitClass.APC: 3,
-            UnitClass.IFV: 2,
-            UnitClass.ARTILLERY: 1,
-            UnitClass.SHORAD: 2,
-            UnitClass.RECON: 1,
-        }
-    ),
+    ground_unit_procurement_ratios=ARMOUR_HEAVY_GROUND_UNIT_PROCUREMENT_RATIOS,
     rtb_speed=knots(450),
     sead_escort_spacing=feet(500),
     escort_spacing=feet(1000),
@@ -243,16 +241,7 @@ WWII_DOCTRINE = Doctrine(
     cap_engagement_range=nautical_miles(20),
     cas_duration=timedelta(minutes=30),
     sweep_distance=nautical_miles(10),
-    ground_unit_procurement_ratios=GroundUnitProcurementRatios(
-        {
-            UnitClass.TANK: 3,
-            UnitClass.ATGM: 3,
-            UnitClass.APC: 3,
-            UnitClass.ARTILLERY: 1,
-            UnitClass.SHORAD: 3,
-            UnitClass.RECON: 1,
-        }
-    ),
+    ground_unit_procurement_ratios=ARMOUR_HEAVY_GROUND_UNIT_PROCUREMENT_RATIOS,
     rtb_speed=knots(300),
     sead_escort_spacing=feet(100),
     escort_spacing=feet(200),
