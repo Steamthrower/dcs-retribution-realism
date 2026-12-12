@@ -4,3 +4,4 @@ fallback: 2xGBU-38
 clsids:
   - "{BRU-70A_2*GBU-54_RIGHT}"
   - "{BRU-70A_2*GBU-54_LEFT}"
+guided: true

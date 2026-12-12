@@ -2,13 +2,16 @@ import logging
 import math
 
 from dcs.point import MovingPoint
-from dcs.task import AttackGroup, OptECMUsing, WeaponType, Expend
+from dcs.task import AttackGroup, OptECMUsing, WeaponType, Expend, Task
 
 from game.theater import TheaterGroundObject
 from .pydcswaypointbuilder import PydcsWaypointBuilder
+from .tossattack import TossAttack, UNGUIDED_EXCEPT_BOMBS, toss_aim_point
 
 
 class DeadIngressBuilder(PydcsWaypointBuilder):
+    lowers_ingress_for_toss = True
+
     def add_tasks(self, waypoint: MovingPoint) -> None:
         self.register_special_strike_points(self.waypoint.targets)
         self.register_special_ingress_points()
@@ -24,6 +27,11 @@ class DeadIngressBuilder(PydcsWaypointBuilder):
         # Preemptively use ECM to better avoid getting swatted.
         ecm_option = OptECMUsing(value=OptECMUsing.Values.UseIfDetectedLockByRadar)
         waypoint.tasks.append(ecm_option)
+
+        # Toss: the unguided bomb run becomes one Toss Attack on the site's most
+        # important radar, after the guided weapons. Rockets keep their normal attack.
+        toss = self.should_toss()
+        rocket_tasks: list[Task] = []
 
         for group in target.groups:
             miz_group = self.mission.find_group(group.group_name)
@@ -69,4 +77,13 @@ class DeadIngressBuilder(PydcsWaypointBuilder):
                 altitude=waypoint.alt,
             )
             task.params["altitudeEnabled"] = False
-            waypoint.tasks.append(task)
+            if toss:
+                # Rockets and guns keep their normal attack; bombs are tossed.
+                task.params["weaponType"] = UNGUIDED_EXCEPT_BOMBS
+                rocket_tasks.append(task)
+            else:
+                waypoint.tasks.append(task)
+
+        if toss:
+            waypoint.tasks.append(TossAttack(toss_aim_point(target)))
+            waypoint.tasks.extend(rocket_tasks)

@@ -3,3 +3,4 @@ year: 2001
 fallback: CBU-103
 clsids:
   - "{BRU57_2*CBU-103}"
+guided: true

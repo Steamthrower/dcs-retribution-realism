@@ -17,6 +17,7 @@ from .flightroster import FlightRoster
 from .flightstate import FlightState, Navigating, Uninitialized
 from .flightstate.killed import Killed
 from .flighttype import FlightType
+from .tossmode import TossMode
 from .loadouts import Weapon
 from ..radio.CallsignContainer import CallsignContainer
 from ..radio.RadioFrequencyContainer import RadioFrequencyContainer
@@ -77,6 +78,9 @@ class Flight(
         # loadouts to carry unguided weapons only. Set before the roster, which
         # picks the first loadout.
         self.unguided_only = False
+        # Whether the AI tosses (lofts) its unguided bombs: Auto, On or Off. See
+        # game/ato/toss.py.
+        self.toss_mode = TossMode.AUTO
         if roster is None:
             self.roster = FlightMembers(self, initial_size=count)
         else:
@@ -175,6 +179,7 @@ class Flight(
         if "use_same_loadout_for_all_members" not in state:
             state["use_same_loadout_for_all_members"] = True
         state.setdefault("unguided_only", False)
+        state.setdefault("toss_mode", TossMode.AUTO)
         self.__dict__.update(state)
         if isinstance(self.roster, FlightRoster):
             self.roster = FlightMembers.from_roster(self, self.roster)

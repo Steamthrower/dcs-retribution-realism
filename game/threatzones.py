@@ -139,6 +139,10 @@ class ThreatZones:
         return self.radar_sam_threats.intersects(position)
 
     @threatened_by_radar_sam.register
+    def _threatened_by_radar_sam_dcs_point(self, position: DcsPoint) -> bool:
+        return self.threatened_by_radar_sam(self.dcs_to_shapely_point(position))
+
+    @threatened_by_radar_sam.register
     def _threatened_by_radar_sam_flight(self, flight: Flight) -> bool:
         return self.threatened_by_radar_sam(
             LineString((self.dcs_to_shapely_point(p.position) for p in flight.points))

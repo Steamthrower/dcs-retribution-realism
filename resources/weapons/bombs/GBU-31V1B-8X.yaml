@@ -3,3 +3,4 @@ year: 2001
 fallback: 8xMk 84
 clsids:
   - "GBU-31*8"
+guided: true

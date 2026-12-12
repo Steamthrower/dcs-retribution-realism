@@ -25,6 +25,7 @@ from game.ato.flightwaypoint import FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
 from game.utils import feet
 from game.ato.loadouts import Loadout
+from game.ato.toss import toss_button_state
 from game.munitions.fitting import fitted_loadout
 from game.ato.package import Package
 from game.theater import Player
@@ -79,6 +80,7 @@ class QFlightWaypointTab(QFrame):
         self.add_nav_waypoint: Optional[QPushButton] = None
         self.open_fast_waypoint_button: Optional[QPushButton] = None
         self.recreate_buttons: List[QPushButton] = []
+        self.toss_button: Optional[QPushButton] = None
         self.init_ui()
 
     def init_ui(self):
@@ -136,6 +138,13 @@ class QFlightWaypointTab(QFrame):
         self.add_nav_waypoint.clicked.connect(self.on_add_nav)
         rlayout.addWidget(self.add_nav_waypoint)
 
+        rlayout.addWidget(QLabel("<strong>Weapons delivery :</strong>"))
+        rlayout.addWidget(QLabel("<small>AI unguided bombs</small>"))
+        self.toss_button = QPushButton()
+        self.toss_button.clicked.connect(self.on_toss_clicked)
+        rlayout.addWidget(self.toss_button)
+        self.update_toss_button()
+
         rlayout.addWidget(QLabel("<strong>Advanced : </strong>"))
         rlayout.addWidget(QLabel("<small>Do not use for AI flights</small>"))
 
@@ -152,6 +161,23 @@ class QFlightWaypointTab(QFrame):
         rlayout.addWidget(self.open_fast_waypoint_button)
         rlayout.addStretch()
         self.setLayout(layout)
+
+    def update_toss_button(self) -> None:
+        if self.toss_button is None:
+            return
+        state = toss_button_state(self.flight)
+        self.toss_button.setText(state.text)
+        self.toss_button.setToolTip(state.tooltip)
+        self.toss_button.setEnabled(state.enabled)
+
+    def on_toss_clicked(self) -> None:
+        self.flight.toss_mode = self.flight.toss_mode.next()
+        self.update_toss_button()
+
+    def showEvent(self, event) -> None:
+        # The loadout may have changed on the Payload tab; refresh Auto's on/off.
+        self.update_toss_button()
+        super().showEvent(event)
 
     def on_add_nav(self):
         selected = self.flight_waypoint_list.selectedIndexes()
@@ -300,6 +326,7 @@ class QFlightWaypointTab(QFrame):
                 self.loadout_changed.emit()
             self.flight_waypoint_list.update_list()
             self.on_change()
+            self.update_toss_button()
 
     def _is_bulk_editable(self, waypoint: FlightWaypoint) -> bool:
         # Skip pattern waypoints and any AGL/ground-referenced point (takeoff and

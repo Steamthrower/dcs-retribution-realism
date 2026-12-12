@@ -14,3 +14,4 @@ clsids:
   - "{AUF2_BLU107}"   # AUF 2 - 2 x BLU-107/B Durandal - 219kg Concrete Piercing Chute Retarded Bomb w/Booster
   - "{CLB4_BLU107}"   # CLB 4 - 4 x BLU-107/B Durandal - 219kg Concrete Piercing Chute Retarded Bomb w/Booster
   - "{HB_F4E_BLU-107B_3x_SWA}"   # (Special Weapons Adapter) 3x BLU-107/B Durandal - 219kg Concrete Piercing Chute Retarded Bomb w/Booster (TER)
+toss: false

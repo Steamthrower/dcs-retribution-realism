@@ -9,3 +9,4 @@ clsids:
   - "{14_3_M2_9xBAP100}"   # 14-3-M2 - 9 x BAP-100 - 32kg Concrete Piercing Chute Retarded Bomb w/Booster
   - "{30_6_M2_12xBAP100}"   # 30-6-M2 - 12 x BAP-100 - 32kg Concrete Piercing Chute Retarded Bomb w/Booster
   - "{30_6_M2_18xBAP100}"   # 30-6-M2 - 18 x BAP-100 - 32kg Concrete Piercing Chute Retarded Bomb w/Booster
+toss: false

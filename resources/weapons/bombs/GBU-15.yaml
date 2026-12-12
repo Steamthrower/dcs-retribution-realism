@@ -6,3 +6,4 @@ clsids:
   - "{GBU-15V1}"   # GBU-15 V1 - 2000 lb TV Guided Bomb
   - "{GBU_15_V_1B}"   # GBU-15(V)1/B - 2000lb TV (EO) Guided Bomb
   - "{GBU_15_V_31B}"   # GBU-15(V)31/B - 2000lb TV (EO) Guided Bomb
+guided: true

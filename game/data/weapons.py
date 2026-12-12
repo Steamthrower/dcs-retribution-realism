@@ -106,6 +106,25 @@ class Weapon:
         self.__dict__.update(state)
 
     @property
+    def is_unguided_bomb(self) -> bool:
+        """True for a free-fall bomb that the AI can toss (loft).
+
+        Grouped weapons are judged by their resources/weapons data: they must come
+        from the bombs folder, not be laser guided (type LGB) or marked
+        ``guided: true``, and not be marked ``toss: false`` (rocket-boosted runway
+        penetrators). Weapons that aren't in any group fall back to their DCS name.
+        """
+        group = self.weapon_group
+        if group.name == "Unknown" and not group.category:
+            return _name_looks_like_unguided_bomb(self.name)
+        return (
+            group.category == "bombs"
+            and group.type is not WeaponType.LGB
+            and not group.guided
+            and group.tossable
+        )
+
+    @property
     def is_known(self) -> bool:
         return self.clsid == "<CLEAN>" or Weapon.with_clsid(self.clsid) is not None
 
@@ -209,6 +228,25 @@ class Weapon:
         return {}
 
 
+_GUIDED_BOMB_NAME_MARKERS = (
+    "guided",
+    "laser",
+    "gbu",
+    "kab",
+    "jdam",
+    "glide",
+    "lgb",
+)
+
+
+def _name_looks_like_unguided_bomb(name: str) -> bool:
+    """Name-based guess for DCS bombs Retribution has no weapon group for."""
+    lowered = name.lower()
+    if "bomb" not in lowered:
+        return False
+    return not any(marker in lowered for marker in _GUIDED_BOMB_NAME_MARKERS)
+
+
 @unique
 class WeaponType(Enum):
     ARM = "ARM"
@@ -244,6 +282,12 @@ class WeaponGroup:
     #: The resources/weapons sub-folder the group was loaded from, e.g. "bombs",
     #: "rockets", "standoff", "pods" or "a2a-missiles". Empty for built-in groups.
     category: str = field(compare=False, default="")
+
+    #: True for guided bombs that aren't tagged LGB (GPS/INS, TV, WCMD, ...).
+    guided: bool = field(compare=False, default=False)
+
+    #: False for bombs the AI can't toss (rocket-boosted runway penetrators).
+    tossable: bool = field(compare=False, default=True)
 
     #: The specific weapons that belong to this weapon group.
     weapons: list[Weapon] = field(init=False, default_factory=list)
@@ -310,6 +354,8 @@ class WeaponGroup:
                 year,
                 fallback_name,
                 category=group_file_path.parent.name,
+                guided=bool(data.get("guided", False)),
+                tossable=bool(data.get("toss", True)),
             )
 
             target_overrides = data.get("target_overrides", {})

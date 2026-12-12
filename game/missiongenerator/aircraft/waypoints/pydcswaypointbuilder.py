@@ -12,10 +12,12 @@ from dcs.unitgroup import FlyingGroup
 from game.ato import Flight, FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
 from game.ato.starttype import StartType
+from game.ato.toss import decide_toss, generated_weapons
 from game.ato.traveltime import GroundSpeed
 from game.data.weapons import WeaponType
 from game.missiongenerator.missiondata import MissionData
 from game.theater import MissionTarget, TheaterUnit, OffMapSpawn
+from .tossattack import TOSS_DCS_TASKS, TOSS_RUN_IN_ALTITUDE_AGL_METERS
 
 TARGET_WAYPOINTS = (
     FlightWaypointType.TARGET_GROUP_LOC,
@@ -34,6 +36,12 @@ STRUCTURAL_WAYPOINT_NAMES = frozenset(
 
 
 class PydcsWaypointBuilder:
+    #: True for ingress builders whose bomb run can become a toss. When an AI
+    #: flight tosses, its ingress waypoint is lowered to the toss run-in height, so
+    #: it descends gradually over the leg before ingress instead of diving from
+    #: cruise altitude once the toss starts.
+    lowers_ingress_for_toss: bool = False
+
     def __init__(
         self,
         waypoint: FlightWaypoint,
@@ -50,6 +58,16 @@ class PydcsWaypointBuilder:
         self.mission = mission
         self.now = now
         self.mission_data = mission_data
+
+    def should_toss(self) -> bool:
+        """True if this flight's unguided bomb attack becomes a DCS Toss Attack.
+
+        Decided from the weapons actually fitted to the DCS group (after date and
+        munitions fallbacks), and only if the group's DCS task offers Toss Attack.
+        """
+        if self.group.task not in TOSS_DCS_TASKS:
+            return False
+        return decide_toss(self.flight, generated_weapons(self.group)).toss
 
     def dcs_name_for_waypoint(self) -> str:
         # Structural waypoints are matched by name downstream; never let a rename reach the
@@ -100,6 +118,11 @@ class PydcsWaypointBuilder:
             if self.flight.client_count > 0:
                 # Set Altitute to 0 AGL for player flights so that they can slave target pods or weapons to the waypoint
                 waypoint.alt = 0
+                waypoint.alt_type = "RADIO"
+
+        if self.lowers_ingress_for_toss and self.flight.client_count == 0:
+            if self.should_toss():
+                waypoint.alt = TOSS_RUN_IN_ALTITUDE_AGL_METERS
                 waypoint.alt_type = "RADIO"
 
         tot = self.flight.flight_plan.tot_for_waypoint(self.waypoint)

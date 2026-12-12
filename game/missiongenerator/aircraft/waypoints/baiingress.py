@@ -6,9 +6,12 @@ from dcs.task import AttackGroup, OptFormation, WeaponType
 from game.theater import TheaterGroundObject
 from game.transfers import MultiGroupTransport
 from .pydcswaypointbuilder import PydcsWaypointBuilder
+from .tossattack import TossAttack, toss_aim_point
 
 
 class BaiIngressBuilder(PydcsWaypointBuilder):
+    lowers_ingress_for_toss = True
+
     def add_tasks(self, waypoint: MovingPoint) -> None:
         self.register_special_ingress_points()
         if not self.flight.is_helo:
@@ -27,6 +30,11 @@ class BaiIngressBuilder(PydcsWaypointBuilder):
                 target.__class__.__name__,
             )
             return
+
+        # BAI only tosses when forced On: toss the unguided bombs first, then the
+        # Auto attack below uses whatever is left (missiles, rockets, guns).
+        if isinstance(target, TheaterGroundObject) and self.should_toss():
+            waypoint.tasks.append(TossAttack(toss_aim_point(target)))
 
         for group_name in group_names:
             miz_group = self.mission.find_group(group_name)

@@ -3,3 +3,4 @@ year: 2002
 fallback: 8xGBU-31(V)1/B
 clsids:
   - "GBU-38*16"
+guided: true

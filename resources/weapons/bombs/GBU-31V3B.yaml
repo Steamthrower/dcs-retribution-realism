@@ -22,3 +22,4 @@ clsids:
   - "{SUPERHORNET_PYLON_10_OB_IB_MK_2X_GBU-31V}"   #  [ STA 10/08 | 79 / 80 | BRU32   ] - 2x GBU-31(V)3/B - JDAM, 2000lb GPS Guided Bomb
   - "{SUPERHORNET_PYLON_03_IB_MB_MK_GBU-31V}"   #  [ STA 04/03 | SUU79 | BRU32   ] - 1x/1x GBU-31(V)3/B - JDAM, 2000lb GPS Guided Bomb
   - "{SUPERHORNET_PYLON_09_IB_MB_MK_GBU-31V}"   #  [ STA 09/08 | SUU79 | BRU32   ] - 1x/1x GBU-31(V)3/B - JDAM, 2000lb GPS Guided Bomb
+guided: true

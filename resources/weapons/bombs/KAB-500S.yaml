@@ -4,3 +4,4 @@ fallback: KAB-500LG
 clsids:
   - "{SU30_KAB_500S_LOADOUT}"   # KAB-500S - 500kg
   - "{KAB_500S_LOADOUT}"   # KAB-500S - 500kg GPS Guided Bomb
+guided: true

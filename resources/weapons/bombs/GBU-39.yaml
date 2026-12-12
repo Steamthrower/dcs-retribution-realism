@@ -5,3 +5,4 @@ clsids:
   - "{GBU-39}"   # GBU-39
   - "{CH_GBU39}"   # GBU-39 SDB 285 lb Guided Glide-Bomb
   - "{JAS39_SDB}"   # 4 x GBU-39 SDB 285 lb TV Guided Glide-Bomb
+guided: true

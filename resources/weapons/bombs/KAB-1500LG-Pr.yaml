@@ -4,3 +4,4 @@ fallback: KAB-1500L
 clsids:
   - "{SU30_KAB_1500LG_LOADOUT}"   # KAB-1500LG PR - 1500kg
   - "{KAB_1500LG_LOADOUT}"   # KAB-1500LG-Pr - 1500kg Laser Guided Penetrator Bomb
+guided: true
