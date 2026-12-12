@@ -15,7 +15,12 @@ from dcs.task import AttackGroup, Bombing, CarpetBombing, WeaponType
 
 from game.ato.flight import Flight
 from game.ato.flighttype import FlightType
-from game.ato.toss import decide_toss, is_heavy_bomber, toss_button_state
+from game.ato.toss import (
+    decide_toss,
+    is_heavy_bomber,
+    set_toss_checked,
+    toss_checkbox_state,
+)
 from game.ato.tossmode import TossMode
 from game.data.units import UnitClass
 from game.data.weapons import Weapon, WeaponGroup
@@ -199,7 +204,8 @@ def test_heavy_bombers_never_toss(bomber: Any) -> None:
         weapons=(FAB_500,),
     )
     assert not decide_toss(f).toss
-    assert not toss_button_state(f).enabled
+    state = toss_checkbox_state(f)
+    assert not state.enabled and not state.checked
 
 
 def test_fast_jets_are_not_heavy_bombers() -> None:
@@ -207,20 +213,36 @@ def test_fast_jets_are_not_heavy_bombers() -> None:
     assert not is_heavy_bomber(F_4E_45MC)
 
 
-def test_button_labels() -> None:
-    assert toss_button_state(flight(FlightType.DEAD, weapons=(FAB_500,))).text == (
-        "Toss: Auto (on)"
+def test_checkbox_shows_auto_choice_until_clicked() -> None:
+    auto_on = toss_checkbox_state(flight(FlightType.DEAD, weapons=(FAB_500,)))
+    assert auto_on.checked and auto_on.enabled
+    assert auto_on.text == "Toss attack (auto)"
+    auto_off = toss_checkbox_state(flight(FlightType.DEAD, weapons=(KH_58,)))
+    assert not auto_off.checked and auto_off.enabled
+    assert auto_off.text == "Toss attack (auto)"
+
+
+def test_checkbox_shows_players_choice() -> None:
+    on = toss_checkbox_state(flight(FlightType.DEAD, mode=TossMode.ON))
+    assert on.checked and on.text == "Toss attack"
+    off = toss_checkbox_state(
+        flight(FlightType.DEAD, mode=TossMode.OFF, weapons=(FAB_500,))
     )
-    assert toss_button_state(flight(FlightType.DEAD, weapons=(KH_58,))).text == (
-        "Toss: Auto (off)"
-    )
-    assert toss_button_state(flight(FlightType.SEAD_ESCORT)).text == "Toss: Auto (n/a)"
-    assert toss_button_state(flight(FlightType.DEAD, mode=TossMode.ON)).text == (
-        "Toss: On"
-    )
-    assert toss_button_state(flight(FlightType.DEAD, mode=TossMode.OFF)).text == (
-        "Toss: Off"
-    )
+    assert not off.checked and off.text == "Toss attack"
+
+
+def test_checkbox_disabled_where_toss_cannot_apply() -> None:
+    state = toss_checkbox_state(flight(FlightType.SEAD_ESCORT))
+    assert not state.enabled and not state.checked
+    assert state.text == "Toss attack (n/a)"
+
+
+def test_ticking_and_unticking_set_on_and_off() -> None:
+    f = flight(FlightType.DEAD, weapons=(KH_58,))
+    set_toss_checked(f, True)
+    assert f.toss_mode is TossMode.ON
+    set_toss_checked(f, False)
+    assert f.toss_mode is TossMode.OFF
 
 
 # --- Save / load ---------------------------------------------------------------
@@ -424,10 +446,6 @@ def build_ingress(mode: TossMode, client_count: int = 0) -> MagicMock:
     """Build a DEAD ingress waypoint and return the DCS point it made."""
     from unittest.mock import patch
 
-    from game.missiongenerator.aircraft.waypoints.tossattack import (
-        TOSS_RUN_IN_ALTITUDE_AGL_METERS,
-    )
-
     f = flight(FlightType.DEAD, mode=mode)
     f.client_count = client_count
     f.flight_plan.tot_for_waypoint.return_value = None
@@ -448,15 +466,23 @@ def build_ingress(mode: TossMode, client_count: int = 0) -> MagicMock:
         "game.missiongenerator.aircraft.waypoints.pydcswaypointbuilder.GroundSpeed"
     ), patch.object(DeadIngressBuilder, "ai_despawn", return_value=False):
         built = builder.build()
-    assert TOSS_RUN_IN_ALTITUDE_AGL_METERS == 150
     return built
 
 
-def test_tossing_ai_flight_descends_to_run_in_height_by_ingress() -> None:
+def test_tossing_ai_flight_ingresses_at_350_ft_agl() -> None:
     point = build_ingress(TossMode.AUTO)
-    assert point.alt == 150
+    assert point.alt == 107  # 350 ft
     assert point.alt_type == "RADIO"
-    assert [t for t in point.tasks if isinstance(t, TossAttack)]
+    tosses = [t for t in point.tasks if isinstance(t, TossAttack)]
+    assert tosses
+
+
+def test_loft_run_in_is_200_ft_agl_at_600_kt() -> None:
+    task = TossAttack(Point(0, 0, Caucasus()))
+    assert task.params["altitude"] == 61  # 200 ft, in metres AGL
+    assert task.params["altitudeEnabled"] is True
+    assert task.params["speed"] == 309  # 600 kt, m/s
+    assert task.params["speedEdited"] is True
 
 
 def test_ingress_stays_at_cruise_height_without_toss() -> None:
@@ -474,3 +500,106 @@ def test_player_flights_keep_their_planned_ingress_height() -> None:
 def test_toss_uses_a_45_degree_pull_up() -> None:
     task = TossAttack(Point(0, 0, Caucasus()))
     assert task.params["desiredAngle"] == 45
+
+
+# --- Low-level route shown on the flight plan -----------------------------------
+
+
+def planned_flight(
+    mode: TossMode, client_count: int = 0
+) -> tuple[MagicMock, dict[str, Any]]:
+    from game.ato.flightwaypoint import FlightWaypoint
+    from game.ato.flightwaypointtype import FlightWaypointType as T
+    from game.utils import feet
+
+    f = flight(FlightType.DEAD, mode=mode, weapons=(FAB_500,))
+    f.client_count = client_count
+    here = Point(0, 0, Caucasus())
+    points = {
+        "takeoff": FlightWaypoint("TAKEOFF", T.TAKEOFF, here, feet(0), "RADIO"),
+        "hold": FlightWaypoint("HOLD", T.LOITER, here, feet(20000)),
+        "join": FlightWaypoint("JOIN", T.JOIN, here, feet(20000)),
+        "ingress": FlightWaypoint("INGRESS", T.INGRESS_DEAD, here, feet(20000)),
+        "target": FlightWaypoint("DEAD", T.TARGET_GROUP_LOC, here, feet(0), "RADIO"),
+        "split": FlightWaypoint("SPLIT", T.SPLIT, here, feet(20000)),
+        "refuel": FlightWaypoint("REFUEL", T.REFUEL, here, feet(20000)),
+        "land": FlightWaypoint("LAND", T.LANDING_POINT, here, feet(0), "RADIO"),
+    }
+    f.flight_plan.waypoints = list(points.values())
+    return f, points
+
+
+LOW = ("hold", "join", "ingress", "split")
+
+
+def test_tossing_flight_route_is_350_ft_agl() -> None:
+    from game.ato.toss import sync_toss_altitudes
+    from game.utils import feet
+
+    f, points = planned_flight(TossMode.AUTO)
+    assert sync_toss_altitudes(f)
+    for name in LOW:
+        assert points[name].alt == feet(350), name
+        assert points[name].alt_type == "RADIO", name
+    # Tanker, take-off, target and landing keep their heights.
+    assert points["refuel"].alt == feet(20000)
+    assert points["refuel"].alt_type == "BARO"
+    assert points["target"].alt == feet(0)
+    assert points["land"].alt == feet(0)
+    # Already there: nothing to change.
+    assert not sync_toss_altitudes(f)
+
+
+def test_route_goes_back_when_toss_is_unticked() -> None:
+    from game.ato.toss import sync_toss_altitudes
+    from game.utils import feet
+
+    f, points = planned_flight(TossMode.AUTO)
+    sync_toss_altitudes(f)
+    set_toss_checked(f, False)
+    assert sync_toss_altitudes(f)
+    for name in LOW:
+        assert points[name].alt == feet(20000), name
+        assert points[name].alt_type == "BARO", name
+        assert points[name].pre_toss_altitude is None
+
+
+def test_players_edit_is_kept_for_later() -> None:
+    from game.ato.toss import sync_toss_altitudes
+    from game.utils import feet
+
+    f, points = planned_flight(TossMode.AUTO)
+    sync_toss_altitudes(f)
+    points["join"].alt = feet(15000)
+    points["join"].alt_type = "BARO"
+    assert sync_toss_altitudes(f)
+    assert points["join"].alt == feet(350)
+    set_toss_checked(f, False)
+    sync_toss_altitudes(f)
+    assert points["join"].alt == feet(15000)
+
+
+def test_player_flight_keeps_its_route() -> None:
+    from game.ato.toss import sync_toss_altitudes
+    from game.utils import feet
+
+    f, points = planned_flight(TossMode.AUTO, client_count=1)
+    assert not sync_toss_altitudes(f)
+    assert points["ingress"].alt == feet(20000)
+
+
+def test_final_loadout_decides_at_generation() -> None:
+    from game.ato.toss import sync_toss_altitudes
+    from game.utils import feet
+
+    f, points = planned_flight(TossMode.AUTO)
+    # Planned with bombs, but the generated group carries only missiles.
+    assert not sync_toss_altitudes(f, [weapon(KH_58)])
+    assert points["ingress"].alt == feet(20000)
+
+
+def test_old_saved_waypoints_have_no_pre_toss_altitude() -> None:
+    from game.ato.flightwaypoint import FlightWaypoint
+
+    waypoint = FlightWaypoint.__new__(FlightWaypoint)
+    assert waypoint.pre_toss_altitude is None

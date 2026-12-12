@@ -43,6 +43,11 @@ class FlightWaypoint:
     # The minimum amount of fuel remaining at this waypoint in pounds.
     min_fuel: float | None = None
 
+    # The planned altitude and reference before an AI toss attack moved this
+    # waypoint down to the low-level route; None if it wasn't moved.
+    # See game.ato.toss.sync_toss_altitudes.
+    pre_toss_altitude: tuple[Distance, AltitudeReference] | None = None
+
     # These are set very late by the air conflict generator (part of mission
     # generation). We do it late so that we don't need to propagate changes
     # to waypoint times whenever the player alters the package TOT or the

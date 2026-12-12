@@ -1,4 +1,5 @@
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -19,6 +20,7 @@ from game.ato.loadouts import Loadout
 from game.munitions.fitting import fitted_loadout, stock_tracked
 from qt_ui.widgets.QLabeledWidget import QLabeledWidget
 from qt_ui.widgets.combos.QSquadronLiverySelector import SquadronLiverySelector
+from qt_ui.windows.mission.flight.bombloadselector import BombLoadSelector
 from .QLoadoutEditor import QLoadoutEditor
 from .ownlasercodeinfo import OwnLaserCodeInfo
 from .propertyeditor import PropertyEditor
@@ -211,7 +213,14 @@ class QFlightPayloadTab(QFrame):
             flight, self.member_selector.selected_member
         )
         self.loadout_selector.currentIndexChanged.connect(self.on_new_loadout)
-        layout.addWidget(self.loadout_selector)
+        self.bomb_load_selector = BombLoadSelector(
+            flight, self.members_for_bomb_load, self
+        )
+        self.bomb_load_selector.applied.connect(self.refresh_from_member)
+        loadout_row = QHBoxLayout()
+        loadout_row.addWidget(self.loadout_selector, 1)
+        loadout_row.addWidget(self.bomb_load_selector)
+        layout.addLayout(loadout_row)
 
         self.unguided_only_checkbox = QCheckBox(
             "No precision munitions (unguided only)"
@@ -237,6 +246,26 @@ class QFlightPayloadTab(QFrame):
         self.loadout_selector.setCurrentText(
             self.member_selector.selected_member.loadout.name
         )
+
+    def members_for_bomb_load(self) -> list[FlightMember]:
+        if self.flight.use_same_loadout_for_all_members:
+            return list(self.flight.roster.members)
+        return [self.member_selector.selected_member]
+
+    def refresh_from_member(self) -> None:
+        """Show the selected member's loadout after it was changed elsewhere
+        (the bomb load dropdown here or on the Waypoints tab)."""
+        member = self.member_selector.selected_member
+        self.payload_editor.set_flight_member(member)
+        if (
+            self.member_selector.value() == 1
+            or not self.flight.use_same_loadout_for_all_members
+        ):
+            self.loadout_selector.setDisabled(member.loadout.is_custom)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        self.refresh_from_member()
+        super().showEvent(event)
 
     def rebind_to_selected_member(self) -> None:
         member = self.member_selector.selected_member

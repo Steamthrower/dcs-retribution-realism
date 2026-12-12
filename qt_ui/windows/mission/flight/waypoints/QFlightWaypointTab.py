@@ -3,6 +3,7 @@ from typing import Iterable, List, Optional
 
 from PySide6.QtCore import Signal, Qt, QModelIndex
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -25,10 +26,16 @@ from game.ato.flightwaypoint import FlightWaypoint
 from game.ato.flightwaypointtype import FlightWaypointType
 from game.utils import feet
 from game.ato.loadouts import Loadout
-from game.ato.toss import toss_button_state
+from game.ato.toss import (
+    set_toss_checked,
+    sync_toss_altitudes,
+    toss_checkbox_state,
+)
+from qt_ui.blocksignals import block_signals
 from game.munitions.fitting import fitted_loadout
 from game.ato.package import Package
 from game.theater import Player
+from qt_ui.windows.mission.flight.bombloadselector import BombLoadSelector
 from qt_ui.windows.mission.flight.waypoints.QFlightWaypointList import (
     QFlightWaypointList,
 )
@@ -80,7 +87,7 @@ class QFlightWaypointTab(QFrame):
         self.add_nav_waypoint: Optional[QPushButton] = None
         self.open_fast_waypoint_button: Optional[QPushButton] = None
         self.recreate_buttons: List[QPushButton] = []
-        self.toss_button: Optional[QPushButton] = None
+        self.toss_checkbox: Optional[QCheckBox] = None
         self.init_ui()
 
     def init_ui(self):
@@ -140,10 +147,15 @@ class QFlightWaypointTab(QFrame):
 
         rlayout.addWidget(QLabel("<strong>Weapons delivery :</strong>"))
         rlayout.addWidget(QLabel("<small>AI unguided bombs</small>"))
-        self.toss_button = QPushButton()
-        self.toss_button.clicked.connect(self.on_toss_clicked)
-        rlayout.addWidget(self.toss_button)
+        self.toss_checkbox = QCheckBox("Toss attack")
+        self.toss_checkbox.toggled.connect(self.on_toss_toggled)
+        rlayout.addWidget(self.toss_checkbox)
         self.update_toss_button()
+        self.bomb_load_selector = BombLoadSelector(
+            self.flight, lambda: list(self.flight.roster.members), self
+        )
+        self.bomb_load_selector.applied.connect(self.update_toss_button)
+        rlayout.addWidget(self.bomb_load_selector)
 
         rlayout.addWidget(QLabel("<strong>Advanced : </strong>"))
         rlayout.addWidget(QLabel("<small>Do not use for AI flights</small>"))
@@ -163,15 +175,20 @@ class QFlightWaypointTab(QFrame):
         self.setLayout(layout)
 
     def update_toss_button(self) -> None:
-        if self.toss_button is None:
+        if self.toss_checkbox is None:
             return
-        state = toss_button_state(self.flight)
-        self.toss_button.setText(state.text)
-        self.toss_button.setToolTip(state.tooltip)
-        self.toss_button.setEnabled(state.enabled)
+        if sync_toss_altitudes(self.flight) and self.flight_waypoint_list is not None:
+            # The route moved to or from the low-level toss profile.
+            self.flight_waypoint_list.update_list()
+        state = toss_checkbox_state(self.flight)
+        with block_signals(self.toss_checkbox):
+            self.toss_checkbox.setChecked(state.checked)
+        self.toss_checkbox.setText(state.text)
+        self.toss_checkbox.setToolTip(state.tooltip)
+        self.toss_checkbox.setEnabled(state.enabled)
 
-    def on_toss_clicked(self) -> None:
-        self.flight.toss_mode = self.flight.toss_mode.next()
+    def on_toss_toggled(self, checked: bool) -> None:
+        set_toss_checked(self.flight, checked)
         self.update_toss_button()
 
     def showEvent(self, event) -> None:
@@ -353,6 +370,8 @@ class QFlightWaypointTab(QFrame):
                 waypoint.alt = altitude
                 changed = True
         if changed:
+            # A tossing AI flight's route stays low.
+            sync_toss_altitudes(self.flight)
             self.on_change()
 
     def on_change(self):

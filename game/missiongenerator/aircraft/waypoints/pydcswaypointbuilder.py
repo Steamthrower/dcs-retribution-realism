@@ -17,7 +17,8 @@ from game.ato.traveltime import GroundSpeed
 from game.data.weapons import WeaponType
 from game.missiongenerator.missiondata import MissionData
 from game.theater import MissionTarget, TheaterUnit, OffMapSpawn
-from .tossattack import TOSS_DCS_TASKS, TOSS_RUN_IN_ALTITUDE_AGL_METERS
+from game.ato.toss import TOSS_ROUTE_ALTITUDE
+from .tossattack import TOSS_DCS_TASKS
 
 TARGET_WAYPOINTS = (
     FlightWaypointType.TARGET_GROUP_LOC,
@@ -37,9 +38,8 @@ STRUCTURAL_WAYPOINT_NAMES = frozenset(
 
 class PydcsWaypointBuilder:
     #: True for ingress builders whose bomb run can become a toss. When an AI
-    #: flight tosses, its ingress waypoint is lowered to the toss run-in height, so
-    #: it descends gradually over the leg before ingress instead of diving from
-    #: cruise altitude once the toss starts.
+    #: flight tosses, its ingress waypoint is on the low-level route (350 ft AGL),
+    #: so it is already low when the toss run-in starts.
     lowers_ingress_for_toss: bool = False
 
     def __init__(
@@ -122,7 +122,8 @@ class PydcsWaypointBuilder:
 
         if self.lowers_ingress_for_toss and self.flight.client_count == 0:
             if self.should_toss():
-                waypoint.alt = TOSS_RUN_IN_ALTITUDE_AGL_METERS
+                # Normally already set by the flight plan (sync_toss_altitudes).
+                waypoint.alt = round(TOSS_ROUTE_ALTITUDE.meters)
                 waypoint.alt_type = "RADIO"
 
         tot = self.flight.flight_plan.tot_for_waypoint(self.waypoint)

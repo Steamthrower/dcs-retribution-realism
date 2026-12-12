@@ -28,8 +28,19 @@ UNGUIDED_EXCEPT_BOMBS = WeaponType.Unguided.value & ~WeaponType.Bombs.value
 
 #: Built-in values, picked for Cold War fast jets such as the F-4E and Su-24M.
 TOSS_ANGLE_DEGREES = 45
-TOSS_RUN_IN_ALTITUDE_AGL_METERS = 150
-TOSS_RUN_IN_SPEED_MPS = 260
+#: The loft run-in, from the ingress point to the pull-up: 200 ft above ground
+#: (DCS's toss task takes metres AGL; the route before it is 350 ft) at 600 kt.
+#: 200 ft reached 45° and hit at 505 kt and at 600 kt (also with the 350 ft
+#: route), with hits from about 6 nm; 100 and 150 ft gave low, early releases.
+#: 700 kt was tried: loaded F-4Es top out around 610-618 kt down low. Tried and dropped: Mach 1
+#: (a loaded F-4E can't reach it down low and the bombs fell miles short), 50 ft
+#: (shallow ~23° loft, released about 500 ft up and short) and 500 ft (seen and
+#: shot down by the SAMs). DCS releases as soon as its sight says the bombs
+#: will reach the target, whatever the angle, so a pull-up that starts too close
+#: gives a shallow toss.
+TOSS_RUN_IN_ALTITUDE_FEET = 200
+TOSS_RUN_IN_ALTITUDE_METERS = round(TOSS_RUN_IN_ALTITUDE_FEET * 0.3048)
+TOSS_RUN_IN_SPEED_MPS = round(600 * 1852 / 3600)  # 600 kt
 
 #: Air-defence radars to aim at, most important first.
 AIM_PRIORITY = [
@@ -48,7 +59,7 @@ class TossAttack(Task):
         expend: Expend = Expend.All,
         group_attack: bool = True,
         desired_angle: int = TOSS_ANGLE_DEGREES,
-        altitude: int = TOSS_RUN_IN_ALTITUDE_AGL_METERS,
+        altitude: int = TOSS_RUN_IN_ALTITUDE_METERS,
         speed: float = TOSS_RUN_IN_SPEED_MPS,
     ) -> None:
         super().__init__(self.Id)

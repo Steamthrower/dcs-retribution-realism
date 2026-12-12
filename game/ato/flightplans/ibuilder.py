@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from abc import ABC, abstractmethod
 from typing import Any, Generic, TYPE_CHECKING, TypeVar
 
@@ -37,12 +38,24 @@ class IBuilder(ABC, Generic[FlightPlanT, LayoutT]):
         try:
             self._generate_package_waypoints_if_needed(dump_debug_info)
             self._flight_plan = self.build(dump_debug_info)
+            self._show_toss_altitude()
         except NavMeshError as ex:
             color = "blue" if self.flight.squadron.player.is_blue else "red"
             raise PlanningError(
                 f"Could not plan {color} {self.flight.flight_type.value} from "
                 f"{self.flight.departure} to {self.package.target}"
             ) from ex
+
+    def _show_toss_altitude(self) -> None:
+        # Imported here: game.ato.toss imports the flight plan machinery.
+        from game.ato.toss import sync_toss_altitudes
+
+        try:
+            sync_toss_altitudes(self.flight)
+        except Exception:
+            # Only changes what the plan shows; mission generation applies the
+            # toss height itself, so never let this stop a flight being planned.
+            logging.exception(f"Could not set toss altitude for {self.flight}")
 
     def _generate_package_waypoints_if_needed(self, dump_debug_info: bool) -> None:
         # Package waypoints are only valid for offensive missions. Skip this if the

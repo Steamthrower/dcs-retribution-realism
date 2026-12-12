@@ -17,6 +17,7 @@ from game.ato import Flight, FlightWaypoint, FlightType
 from game.ato.flightstate import InFlight, WaitingForStart
 from game.ato.flightwaypointtype import FlightWaypointType
 from game.ato.starttype import StartType
+from game.ato.toss import generated_weapons, sync_toss_altitudes
 from game.missiongenerator.aircraft.waypoints.cargostop import CargoStopBuilder
 from game.missiongenerator.missiondata import MissionData
 from game.settings import Settings
@@ -64,6 +65,9 @@ class WaypointGenerator:
         self.mission_data = mission_data
 
     def create_waypoints(self) -> tuple[timedelta, list[FlightWaypoint]]:
+        # A tossing AI flight flies its route low; decide from the loadout it
+        # was actually given, before any waypoint timing is worked out.
+        sync_toss_altitudes(self.flight, generated_weapons(self.group))
         for waypoint in self.flight.points:
             waypoint.tot = None
 

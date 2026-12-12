@@ -16,13 +16,16 @@ from dcs.planes import A_20G, B_17G, Ju_88A4
 from dcs.unittype import FlyingType
 
 from game.ato.flighttype import FlightType
+from game.ato.flightwaypointtype import FlightWaypointType
 from game.ato.tossmode import TossMode
 from game.data.weapons import Weapon
+from game.utils import feet
 
 if TYPE_CHECKING:
     from dcs.unitgroup import FlyingGroup
 
     from game.ato.flight import Flight
+    from game.ato.flightwaypoint import FlightWaypoint
 
 
 #: Flight types whose ingress builder has a bomb attack that a toss can replace.
@@ -157,37 +160,119 @@ def decide_toss(
 
 
 @dataclass(frozen=True)
-class TossButtonState:
+class TossCheckboxState:
     text: str
+    checked: bool
     tooltip: str
     enabled: bool
 
 
-def toss_button_state(flight: Flight) -> TossButtonState:
-    """Label for the Waypoints tab's toss button, from the planned loadout."""
+def toss_checkbox_state(flight: Flight) -> TossCheckboxState:
+    """The Waypoints tab's "Toss attack" checkbox, from the planned loadout.
+
+    Until the player clicks it, the box shows Auto's choice and its label says
+    "(auto)". Ticking or unticking it sets the flight to On or Off.
+    """
     decision = decide_toss(flight)
-    intro = (
-        "Toss (loft) unguided bombs at the target instead of overflying it.\n"
-        "Click to cycle Auto → On → Off.\n\n"
-    )
-    if is_heavy_bomber(flight.unit_type.dcs_unit_type):
-        return TossButtonState(
-            "Toss: n/a (heavy bomber)", intro + decision.reason.capitalize(), False
+    intro = "Toss (loft) unguided bombs at the target instead of overflying it.\n\n"
+    if not decision.applicable:
+        return TossCheckboxState(
+            "Toss attack (n/a)",
+            False,
+            intro + decision.reason.capitalize() + ".",
+            False,
         )
     mode = getattr(flight, "toss_mode", TossMode.AUTO)
     if mode is TossMode.AUTO:
-        if not decision.applicable:
-            state = "n/a"
-        else:
-            state = "on" if decision.toss else "off"
-        text = f"Toss: Auto ({state})"
+        text = "Toss attack (auto)"
+        checked = decision.toss
     else:
-        text = f"Toss: {mode.name.capitalize()}"
+        text = "Toss attack"
+        checked = mode is TossMode.ON
     tooltip = intro + decision.reason.capitalize() + "."
-    if not decision.applicable and mode is TossMode.ON:
-        tooltip += "\nForcing On has no effect for this flight."
+    if mode is TossMode.AUTO:
+        tooltip += (
+            "\n\nAuto: on for SEAD and DEAD carrying unguided bombs, and for strike "
+            "inside enemy radar SAM range. Tick or untick to choose yourself."
+        )
     tooltip += (
         "\n\nDecided from the planned loadout. At mission generation the final "
         "loadout (after date or stock fallbacks) is used."
     )
-    return TossButtonState(text, tooltip, True)
+    return TossCheckboxState(text, checked, tooltip, True)
+
+
+def set_toss_checked(flight: Flight, checked: bool) -> None:
+    """The player ticked or unticked the box: their choice replaces Auto."""
+    flight.toss_mode = TossMode.ON if checked else TossMode.OFF
+
+
+#: AI flights that toss fly their route (hold, join, ingress, split and other
+#: en-route points) at this height above ground, to stay under the radar.
+TOSS_ROUTE_ALTITUDE = feet(350)
+
+#: Ingress waypoints whose mission builders swap the bomb run for a toss.
+TOSS_INGRESS_TYPES = {
+    FlightWaypointType.INGRESS_DEAD,
+    FlightWaypointType.INGRESS_SEAD,
+    FlightWaypointType.INGRESS_STRIKE,
+    FlightWaypointType.INGRESS_BAI,
+}
+
+#: En-route waypoints flown low. Take-off, landing, divert, the target points,
+#: refuelling (the tanker is at altitude) and bullseye keep their planned height.
+TOSS_ROUTE_TYPES = TOSS_INGRESS_TYPES | {
+    FlightWaypointType.ASCEND_POINT,
+    FlightWaypointType.NAV,
+    FlightWaypointType.LOITER,
+    FlightWaypointType.JOIN,
+    FlightWaypointType.SPLIT,
+    FlightWaypointType.EGRESS,
+    FlightWaypointType.CUSTOM,
+}
+
+
+def toss_route_waypoints(flight: Flight) -> list[FlightWaypoint]:
+    try:
+        waypoints = flight.flight_plan.waypoints
+    except Exception:
+        # No flight plan yet (or it can't be built right now).
+        return []
+    if not any(w.waypoint_type in TOSS_INGRESS_TYPES for w in waypoints):
+        return []
+    return [w for w in waypoints if w.waypoint_type in TOSS_ROUTE_TYPES]
+
+
+def sync_toss_altitudes(
+    flight: Flight, weapons: Optional[Iterable[Optional[Weapon]]] = None
+) -> bool:
+    """Put a tossing AI flight's route at 350 ft AGL. Returns True if changed.
+
+    Each waypoint's planned altitude is kept so it can go back if the flight
+    stops tossing (toss unticked, or no unguided bombs any more). Player flights
+    keep their planned altitudes. ``weapons``: as for decide_toss; mission
+    generation passes the final loadout.
+    """
+    waypoints = toss_route_waypoints(flight)
+    if not waypoints:
+        return False
+    wanted = flight.client_count == 0 and decide_toss(flight, weapons).toss
+    changed = False
+    for waypoint in waypoints:
+        saved = getattr(waypoint, "pre_toss_altitude", None)
+        if wanted:
+            low = waypoint.alt == TOSS_ROUTE_ALTITUDE and waypoint.alt_type == "RADIO"
+            if saved is not None and low:
+                continue
+            if not low:
+                # Not lowered yet, or the player changed it since: keep their
+                # altitude to go back to.
+                waypoint.pre_toss_altitude = (waypoint.alt, waypoint.alt_type)
+            waypoint.alt = TOSS_ROUTE_ALTITUDE
+            waypoint.alt_type = "RADIO"
+            changed = True
+        elif saved is not None:
+            waypoint.alt, waypoint.alt_type = saved
+            waypoint.pre_toss_altitude = None
+            changed = True
+    return changed
