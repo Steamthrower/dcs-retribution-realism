@@ -13,6 +13,7 @@ from dcs.task import (
     FighterSweep,
     GroundAttack,
     Nothing,
+    Option,
     OptROE,
     OptRTBOnBingoFuel,
     OptRTBOnOutOfAmmo,
@@ -47,10 +48,39 @@ from game.ato.flightplans.theaterrefueling import TheaterRefuelingFlightPlan
 from game.missiongenerator.missiondata import MissionData
 from game.utils import nautical_miles, knots, feet
 
-#: Rules of engagement for AI air-to-ground flights: "Priority Designated" in the
-#: mission editor. They go for their tasked ground target first but may engage
-#: enemy aircraft they detect (e.g. an Su-24M firing its R-60s at an interceptor).
-AIR_TO_GROUND_ROE = OptROE.Values.OpenFireWeaponFree
+
+class OptDisengageAndRtbOnLosses(Option):
+    """DCS "Disengage and RTB after formation loss" (option 38, aircraft only).
+
+    The group breaks off and returns to base once it has lost `value` aircraft
+    (1-3). pydcs doesn't model this option yet.
+    """
+
+    Key = 38
+
+
+#: AI attack flights that turn for home after losing too many aircraft.
+ATTACK_TASKS = frozenset(
+    {
+        FlightType.CAS,
+        FlightType.BAI,
+        FlightType.ARMED_RECON,
+        FlightType.DEAD,
+        FlightType.SEAD,
+        FlightType.SEAD_SWEEP,
+        FlightType.SEAD_ESCORT,
+        FlightType.STRIKE,
+        FlightType.ANTISHIP,
+        FlightType.OCA_RUNWAY,
+        FlightType.OCA_AIRCRAFT,
+    }
+)
+
+#: Attack flights of at least this many aircraft RTB after losses; a 2-ship never.
+MIN_FLIGHT_SIZE_FOR_LOSS_RTB = 3
+
+#: Losses after which a 3- or 4-ship attack flight disengages and RTBs.
+LOSSES_BEFORE_RTB = 2
 
 
 class AircraftBehavior:
@@ -108,6 +138,19 @@ class AircraftBehavior:
             self.configure_unknown_task(group, flight)
 
         self.configure_eplrs(group, flight)
+        self.configure_rtb_on_losses(group, flight)
+
+    def configure_rtb_on_losses(self, group: FlyingGroup[Any], flight: Flight) -> None:
+        """AI attack flights of 3 or 4 aircraft RTB after losing 2 of them.
+
+        A 2-ship carries on whatever it loses, and player-flown flights are left
+        to the player.
+        """
+        if self.task not in ATTACK_TASKS:
+            return
+        if flight.client_count > 0 or flight.count < MIN_FLIGHT_SIZE_FOR_LOSS_RTB:
+            return
+        group.points[0].tasks.append(OptDisengageAndRtbOnLosses(LOSSES_BEFORE_RTB))
 
     def configure_behavior(
         self,
@@ -225,7 +268,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=AIR_TO_GROUND_ROE,
+            roe=OptROE.Values.OpenFire,
             rtb_winchester=OptRTBOnOutOfAmmo.Values.Unguided,
             restrict_jettison=True,
         )
@@ -236,7 +279,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=AIR_TO_GROUND_ROE,
+            roe=OptROE.Values.OpenFire,
             rtb_winchester=OptRTBOnOutOfAmmo.Values.All,
             restrict_jettison=True,
         )
@@ -254,7 +297,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=AIR_TO_GROUND_ROE,
+            roe=OptROE.Values.OpenFire,
             rtb_winchester=OptRTBOnOutOfAmmo.Values.All,
             restrict_jettison=True,
             mission_uses_gun=False,
@@ -270,7 +313,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=AIR_TO_GROUND_ROE,
+            roe=OptROE.Values.OpenFire,
             # Guided includes ARMs and TALDs (among other things, but those are the useful
             # weapons for SEAD).
             rtb_winchester=OptRTBOnOutOfAmmo.Values.Guided,
@@ -284,7 +327,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=AIR_TO_GROUND_ROE,
+            roe=OptROE.Values.OpenFire,
             restrict_jettison=True,
             mission_uses_gun=False,
         )
@@ -295,7 +338,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=AIR_TO_GROUND_ROE,
+            roe=OptROE.Values.OpenFire,
             restrict_jettison=True,
             mission_uses_gun=False,
         )
@@ -306,7 +349,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=AIR_TO_GROUND_ROE,
+            roe=OptROE.Values.OpenFire,
             restrict_jettison=True,
             mission_uses_gun=False,
         )
@@ -317,7 +360,7 @@ class AircraftBehavior:
             flight,
             group,
             react_on_threat=OptReactOnThreat.Values.EvadeFire,
-            roe=AIR_TO_GROUND_ROE,
+            roe=OptROE.Values.OpenFire,
             restrict_jettison=True,
         )
 
@@ -462,7 +505,7 @@ class AircraftBehavior:
         self.configure_behavior(
             flight,
             group,
-            roe=AIR_TO_GROUND_ROE,
+            roe=OptROE.Values.OpenFire,
             # Guided includes ARMs and TALDs (among other things, but those are the useful
             # weapons for SEAD).
             rtb_winchester=OptRTBOnOutOfAmmo.Values.Guided,
