@@ -469,9 +469,9 @@ def build_ingress(mode: TossMode, client_count: int = 0) -> MagicMock:
     return built
 
 
-def test_tossing_ai_flight_ingresses_at_350_ft_agl() -> None:
+def test_tossing_ai_flight_ingresses_at_1000_ft_agl() -> None:
     point = build_ingress(TossMode.AUTO)
-    assert point.alt == 107  # 350 ft
+    assert point.alt == 305  # 1,000 ft
     assert point.alt_type == "RADIO"
     tosses = [t for t in point.tasks if isinstance(t, TossAttack)]
     assert tosses
@@ -532,14 +532,14 @@ def planned_flight(
 LOW = ("hold", "join", "ingress", "split")
 
 
-def test_tossing_flight_route_is_350_ft_agl() -> None:
+def test_tossing_flight_route_is_1000_ft_agl() -> None:
     from game.ato.toss import sync_toss_altitudes
     from game.utils import feet
 
     f, points = planned_flight(TossMode.AUTO)
     assert sync_toss_altitudes(f)
     for name in LOW:
-        assert points[name].alt == feet(350), name
+        assert points[name].alt == feet(1000), name
         assert points[name].alt_type == "RADIO", name
     # Tanker, take-off, target and landing keep their heights.
     assert points["refuel"].alt == feet(20000)
@@ -573,7 +573,7 @@ def test_players_edit_is_kept_for_later() -> None:
     points["join"].alt = feet(15000)
     points["join"].alt_type = "BARO"
     assert sync_toss_altitudes(f)
-    assert points["join"].alt == feet(350)
+    assert points["join"].alt == feet(1000)
     set_toss_checked(f, False)
     sync_toss_altitudes(f)
     assert points["join"].alt == feet(15000)

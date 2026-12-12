@@ -29,7 +29,7 @@ UNGUIDED_EXCEPT_BOMBS = WeaponType.Unguided.value & ~WeaponType.Bombs.value
 #: Built-in values, picked for Cold War fast jets such as the F-4E and Su-24M.
 TOSS_ANGLE_DEGREES = 45
 #: The loft run-in, from the ingress point to the pull-up: 200 ft above ground
-#: (DCS's toss task takes metres AGL; the route before it is 350 ft) at 600 kt.
+#: (DCS's toss task takes metres AGL; the route before it is 1,000 ft) at 600 kt.
 #: 200 ft reached 45° and hit at 505 kt and at 600 kt (also with the 350 ft
 #: route), with hits from about 6 nm; 100 and 150 ft gave low, early releases.
 #: 700 kt was tried: loaded F-4Es top out around 610-618 kt down low. Tried and dropped: Mach 1

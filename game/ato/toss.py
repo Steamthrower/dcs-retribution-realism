@@ -209,7 +209,8 @@ def set_toss_checked(flight: Flight, checked: bool) -> None:
 
 #: AI flights that toss fly their route (hold, join, ingress, split and other
 #: en-route points) at this height above ground, to stay under the radar.
-TOSS_ROUTE_ALTITUDE = feet(350)
+#: 350 ft was tried: wingmen sank into the sea in the turn to the ingress point.
+TOSS_ROUTE_ALTITUDE = feet(1000)
 
 #: Ingress waypoints whose mission builders swap the bomb run for a toss.
 TOSS_INGRESS_TYPES = {
@@ -246,7 +247,7 @@ def toss_route_waypoints(flight: Flight) -> list[FlightWaypoint]:
 def sync_toss_altitudes(
     flight: Flight, weapons: Optional[Iterable[Optional[Weapon]]] = None
 ) -> bool:
-    """Put a tossing AI flight's route at 350 ft AGL. Returns True if changed.
+    """Put a tossing AI flight's route at 1,000 ft AGL. Returns True if changed.
 
     Each waypoint's planned altitude is kept so it can go back if the flight
     stops tossing (toss unticked, or no unguided bombs any more). Player flights

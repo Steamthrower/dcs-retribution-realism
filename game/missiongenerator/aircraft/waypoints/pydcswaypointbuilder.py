@@ -38,7 +38,7 @@ STRUCTURAL_WAYPOINT_NAMES = frozenset(
 
 class PydcsWaypointBuilder:
     #: True for ingress builders whose bomb run can become a toss. When an AI
-    #: flight tosses, its ingress waypoint is on the low-level route (350 ft AGL),
+    #: flight tosses, its ingress waypoint is on the low-level route (1,000 ft AGL),
     #: so it is already low when the toss run-in starts.
     lowers_ingress_for_toss: bool = False
 
