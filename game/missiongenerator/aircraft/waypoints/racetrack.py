@@ -16,7 +16,11 @@ from game.ato import FlightType
 from game.ato.flightplans.patrolling import PatrollingFlightPlan
 from game.utils import Distance
 from ._helper import create_stop_orbit_trigger
+from .barriercap import BarrierCapAction
 from .pydcswaypointbuilder import PydcsWaypointBuilder
+
+#: Flights whose racetrack is a fighter CAP: engage tasks + Barrier CAP orbit.
+CAP_TYPES = frozenset({FlightType.BARCAP, FlightType.TARCAP})
 
 
 def cap_engage_tasks(engage_range: Distance, bomber_range: Distance) -> list[Task]:
@@ -87,8 +91,8 @@ class RaceTrackBuilder(PydcsWaypointBuilder):
         # CAP is the only current user of this so it's not a big deal, but might
         # be good to make this usable for things like BAI when we add that
         # later.
-        cap_types = {FlightType.BARCAP, FlightType.TARCAP}
-        if self.flight.flight_type in cap_types:
+        is_cap = self.flight.flight_type in CAP_TYPES
+        if is_cap:
             waypoint.tasks.extend(
                 cap_engage_tasks(
                     flight_plan.engagement_distance,
@@ -96,7 +100,11 @@ class RaceTrackBuilder(PydcsWaypointBuilder):
                 )
             )
 
-        orbit = OrbitAction(
+        # BARCAP/TARCAP fly DCS's "Barrier Combat Air Patrol (Orbit with CAP)"
+        # race-track instead of a plain Orbit. It has no range or targets of
+        # its own, so the engage tasks above still set the commit range.
+        orbit_type = BarrierCapAction if is_cap else OrbitAction
+        orbit = orbit_type(
             altitude=waypoint.alt,
             pattern=OrbitAction.OrbitPattern.RaceTrack,
             speed=int(flight_plan.patrol_speed.kph),

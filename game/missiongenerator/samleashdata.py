@@ -87,9 +87,9 @@ def _task_ids(task: Task) -> set[str]:
     return ids
 
 
-def _first_point_with(points: list[Any], task_id: str) -> Optional[int]:
+def _first_point_with(points: list[Any], *task_ids: str) -> Optional[int]:
     for index, point in enumerate(points):
-        if any(task_id in _task_ids(task) for task in point.tasks):
+        if any(set(task_ids) & _task_ids(task) for task in point.tasks):
             return index
     return None
 
@@ -119,7 +119,8 @@ def leash_flight_info(
             # The sweep ends at the next waypoint; resume after it, homeward.
             return LeashFlightInfo(roe, "after", min(index + 3, len(points)))
     else:
-        index = _first_point_with(points, "Orbit")
+        # BARCAP/TARCAP racetracks use DCS's Barrier CAP task ("Barcap").
+        index = _first_point_with(points, "Barcap", "Orbit")
         if index is not None:
             return LeashFlightInfo(roe, "station", index + 1)
     # Unknown layout: resume at the first waypoint still ahead by its ETA.

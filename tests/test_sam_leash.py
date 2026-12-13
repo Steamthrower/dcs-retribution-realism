@@ -14,6 +14,7 @@ from dcs.terrain import Terrain
 from game.ato import FlightType
 from game.missiongenerator.luagenerator import LuaData, LuaGenerator
 from game.missiongenerator.missiondata import MissionData
+from game.missiongenerator.aircraft.waypoints.barriercap import BarrierCapAction
 from game.missiongenerator.aircraft.waypoints.racetrack import cap_engage_tasks
 from game.missiongenerator.samleashdata import LEASHED_FLIGHT_TYPES, leash_flight_info
 from game.plugins import LuaPluginManager
@@ -187,6 +188,22 @@ def test_cap_resumes_at_its_racetrack_point() -> None:
     assert info.resume_mode == "station"
     assert info.resume_index == 3  # DCS waypoints count from 1
     assert info.roe == 0  # none set: DCS air default, weapon free
+
+
+def test_cap_resumes_at_its_barrier_cap_racetrack_point() -> None:
+    mission = Mission()
+    group = mission.flight_group_inflight(
+        mission.country("USA"), "CAP 1", F_4E_45MC, point(0), 6000
+    )
+    group.add_waypoint(point(10), 6000)
+    orbit_point = group.add_waypoint(point(20), 6000)
+    orbit = ControlledTask(BarrierCapAction(altitude=6000, speed=800))
+    orbit.stop_after_time(3600)
+    orbit_point.tasks.append(orbit)
+    group.add_waypoint(point(30), 6000)
+    info = leash_flight_info(FlightType.BARCAP, group)
+    assert info.resume_mode == "station"
+    assert info.resume_index == 3
 
 
 def test_flight_roe_is_exported() -> None:
