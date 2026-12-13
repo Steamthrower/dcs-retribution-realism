@@ -1,6 +1,7 @@
 import logging
 
 from dcs.point import MovingPoint
+from dcs.task import Task
 from dcs.task import (
     ActivateBeaconCommand,
     ControlledTask,
@@ -13,8 +14,37 @@ from dcs.task import (
 
 from game.ato import FlightType
 from game.ato.flightplans.patrolling import PatrollingFlightPlan
+from game.utils import Distance
 from ._helper import create_stop_orbit_trigger
 from .pydcswaypointbuilder import PydcsWaypointBuilder
+
+
+def cap_engage_tasks(engage_range: Distance, bomber_range: Distance) -> list[Task]:
+    """The CAP's engage tasks.
+
+    engage_range may be shortened near enemy SAM cover so fewer fighter chases
+    start towards SAMs. Bombers and attack aircraft (DCS's "Bombers" category)
+    get their own task at bomber_range, the full doctrine range, so a strike
+    package is not let through just because the CAP sits near a SAM.
+    """
+    tasks: list[Task] = [
+        EngageTargets(
+            max_distance=int(engage_range.meters),
+            targets=[
+                Targets.All.Air,
+                Targets.All.Missile.AntishipMissiles,
+                Targets.All.Missile.CruiseMissiles,
+            ],
+        )
+    ]
+    if bomber_range > engage_range:
+        tasks.append(
+            EngageTargets(
+                max_distance=int(bomber_range.meters),
+                targets=[Targets.All.Air.Planes.Bombers],
+            )
+        )
+    return tasks
 
 
 class RaceTrackBuilder(PydcsWaypointBuilder):
@@ -59,15 +89,10 @@ class RaceTrackBuilder(PydcsWaypointBuilder):
         # later.
         cap_types = {FlightType.BARCAP, FlightType.TARCAP}
         if self.flight.flight_type in cap_types:
-            engagement_distance = int(flight_plan.engagement_distance.meters)
-            waypoint.tasks.append(
-                EngageTargets(
-                    max_distance=engagement_distance,
-                    targets=[
-                        Targets.All.Air,
-                        Targets.All.Missile.AntishipMissiles,
-                        Targets.All.Missile.CruiseMissiles,
-                    ],
+            waypoint.tasks.extend(
+                cap_engage_tasks(
+                    flight_plan.engagement_distance,
+                    self.flight.coalition.doctrine.cap_engagement_range,
                 )
             )
 

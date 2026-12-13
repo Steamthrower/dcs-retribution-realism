@@ -405,6 +405,10 @@ local function escort_leash_update()
 
     for _, pair in pairs(dcsRetribution.Escorts) do
         local escort_group = escort_leash_get_group(pair.escortGroupId)
+        -- Leave escorts the SAM leash plugin is currently turning away alone.
+        if escort_group and samLeash and samLeash.held and samLeash.held[escort_group:getName()] then
+            escort_group = nil
+        end
         local escorted_group = escort_leash_get_group(pair.escortedGroupId)
 
         -- If the escorted group no longer exists (dead/despawned), ensure escort isn't stuck.

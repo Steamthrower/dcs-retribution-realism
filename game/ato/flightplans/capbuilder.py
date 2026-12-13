@@ -7,7 +7,12 @@ from typing import Any, TYPE_CHECKING, TypeVar
 from dcs import Point
 from shapely.geometry import Point as ShapelyPoint
 
-from game.utils import Heading, meters, nautical_miles
+from game.samleash import (
+    distance_outside_rings,
+    enemy_leash_rings,
+    sam_leash_enabled,
+)
+from game.utils import Distance, Heading, meters, nautical_miles
 from .flightplan import FlightPlan
 from .patrolling import PatrollingLayout
 from ..closestairfields import ObjectiveDistanceCache
@@ -22,6 +27,28 @@ LayoutT = TypeVar("LayoutT", bound=PatrollingLayout)
 
 
 class CapBuilder(IBuilder[FlightPlanT, LayoutT], ABC):
+    def _barcap_distance_to_threat(self, position: ShapelyPoint) -> Distance:
+        """Gap from the BARCAP's objective to the nearest enemy threat.
+
+        With the SAM leash on, air defences count by their leash rings (the SA-5
+        by its 40% ring, the rest by threat range, all plus the margin) so CAP
+        placement matches the rings fighters are turned away at. Enemy airbase
+        threat zones count as before.
+        """
+        if not sam_leash_enabled(self.coalition.game.settings):
+            return meters(position.distance(self.threat_zones.all))
+        gaps: list[Distance] = []
+        if not self.threat_zones.airbases.is_empty:
+            gaps.append(meters(position.distance(self.threat_zones.airbases)))
+        ring_gap = distance_outside_rings(
+            [self.package.target.position], enemy_leash_rings(self.coalition)
+        )
+        if ring_gap is not None:
+            gaps.append(ring_gap)
+        if not gaps:
+            return meters(position.distance(self.threat_zones.all))
+        return min(gaps)
+
     def cap_racetrack_for_objective(
         self, location: MissionTarget, barcap: bool
     ) -> tuple[Point, Point]:
@@ -55,7 +82,7 @@ class CapBuilder(IBuilder[FlightPlanT, LayoutT], ABC):
             # commit range does not enter the enemy's threat zone. Include a 5nm
             # buffer.
             distance_to_no_fly = (
-                meters(position.distance(self.threat_zones.all))
+                self._barcap_distance_to_threat(position)
                 - self.doctrine.cap_engagement_range
                 - nautical_miles(5)
             )

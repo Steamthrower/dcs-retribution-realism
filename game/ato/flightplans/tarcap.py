@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Type
 
+from game.samleash import engage_range_for_flight
 from game.utils import Distance, Speed
 from .capbuilder import CapBuilder
 from .patrolling import PatrollingFlightPlan, PatrollingLayout
@@ -58,7 +59,12 @@ class TarCapFlightPlan(PatrollingFlightPlan[TarCapLayout]):
 
     @property
     def engagement_distance(self) -> Distance:
-        return self.flight.coalition.doctrine.cap_engagement_range
+        # Shortened near enemy SAM cover so fewer chases start towards SAMs.
+        return engage_range_for_flight(
+            self.flight,
+            self.flight.coalition.doctrine.cap_engagement_range,
+            [self.layout.patrol_start.position, self.layout.patrol_end.position],
+        )
 
     @staticmethod
     def builder_type() -> Type[Builder]:

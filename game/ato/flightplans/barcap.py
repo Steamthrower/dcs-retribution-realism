@@ -4,6 +4,7 @@ from datetime import timedelta
 from typing import Type
 
 from game.theater import FrontLine
+from game.samleash import engage_range_for_flight
 from game.utils import Distance, Speed
 from .capbuilder import CapBuilder
 from .invalidobjectivelocation import InvalidObjectiveLocation
@@ -28,7 +29,12 @@ class BarCapFlightPlan(PatrollingFlightPlan[PatrollingLayout]):
 
     @property
     def engagement_distance(self) -> Distance:
-        return self.flight.coalition.doctrine.cap_engagement_range
+        # Shortened near enemy SAM cover so fewer chases start towards SAMs.
+        return engage_range_for_flight(
+            self.flight,
+            self.flight.coalition.doctrine.cap_engagement_range,
+            [self.layout.patrol_start.position, self.layout.patrol_end.position],
+        )
 
 
 class Builder(CapBuilder[BarCapFlightPlan, PatrollingLayout]):

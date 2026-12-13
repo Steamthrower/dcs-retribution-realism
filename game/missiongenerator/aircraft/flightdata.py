@@ -72,6 +72,9 @@ class FlightData:
 
     custom_name: Optional[str]
 
+    #: Name of the flight's DCS group.
+    group_name: str = ""
+
     callsign: str = field(init=False)
 
     #: Map of radio frequencies to their assigned radio and channel, if any.

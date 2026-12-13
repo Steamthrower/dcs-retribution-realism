@@ -1,0 +1,13 @@
+{
+    "nameInUI": "SAM leash (AI fighters avoid SAM cover)",
+    "descriptionInUI": "AI fighters (CAP, sweep) turn away before chasing into enemy SAM coverage, then return to their task; they draw enemy fighters out of SAM cover before engaging. Escorts stay with their package. Also shortens fighter commit ranges near SAMs when planning.",
+    "defaultValue": true,
+    "specificOptions": [],
+    "scriptsWorkOrders": [
+        {
+            "file": "sam_leash.lua",
+            "mnemonic": "samleash"
+        }
+    ],
+    "configurationWorkOrders": []
+}

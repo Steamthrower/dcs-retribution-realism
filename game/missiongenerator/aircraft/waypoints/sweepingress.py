@@ -4,8 +4,12 @@ from dcs.point import MovingPoint
 from dcs.task import EngageTargets, OptFormation, Targets, OptROE
 
 from game.ato.flightplans.sweep import SweepFlightPlan
+from game.samleash import engage_range_for_flight
 from game.utils import nautical_miles
 from .pydcswaypointbuilder import PydcsWaypointBuilder
+
+#: Default sweep commit range before the SAM leash shortens it.
+SWEEP_ENGAGE_RANGE_NM = 50
 
 
 class SweepIngressBuilder(PydcsWaypointBuilder):
@@ -26,9 +30,16 @@ class SweepIngressBuilder(PydcsWaypointBuilder):
             )
             return
 
+        # 50 NM, shortened when the sweep line runs near enemy SAM cover.
+        layout = self.flight.flight_plan.layout
+        engage_range = engage_range_for_flight(
+            self.flight,
+            nautical_miles(SWEEP_ENGAGE_RANGE_NM),
+            [layout.sweep_start.position, layout.sweep_end.position],
+        )
         waypoint.tasks.append(
             EngageTargets(
-                max_distance=int(nautical_miles(50).meters),
+                max_distance=int(engage_range.meters),
                 targets=[
                     Targets.All.Air.Planes.Fighters,
                     Targets.All.Air.Planes.MultiroleFighters,

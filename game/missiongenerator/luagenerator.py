@@ -10,18 +10,41 @@ from dcs import Mission
 from dcs.action import DoScript, DoScriptFile
 from dcs.translation import String
 from dcs.triggers import TriggerStart
+from dcs.unitgroup import FlyingGroup
 
 from game.ato import FlightType
 from game.data.units import UnitClass
 from game.dcs.aircrafttype import AircraftType
 from game.plugins import LuaPluginManager
+from game.samleash import (
+    LEASH_MARGIN,
+    is_leash_site,
+    is_shot_only_site,
+    leash_range,
+)
 from game.theater import TheaterGroundObject
 from game.theater.iadsnetwork.iadsrole import IadsRole
-from game.utils import escape_string_for_lua
+from game.theater.theatergroup import TheaterGroup
+from game.utils import Distance, escape_string_for_lua
 from .missiondata import MissionData
+from .samleashdata import (
+    LEASHED_FLIGHT_TYPES,
+    STRIKER_FLIGHT_TYPES,
+    leash_flight_info,
+    radar_unit_names,
+)
 
 if TYPE_CHECKING:
     from game import Game
+    from game.theater.player import Player
+
+
+def coalition_name(player: Player) -> str:
+    if player.is_blue:
+        return "blue"
+    if player.is_red:
+        return "red"
+    return "neutral"
 
 
 class LuaGenerator:
@@ -202,11 +225,11 @@ class LuaGenerator:
                     if not threat_range:
                         continue
 
-                    aa_item = coalition_object.add_item()
-                    aa_item.add_key_value("name", ground_object.name)
-                    aa_item.add_key_value("range", str(threat_range.meters))
-                    aa_item.add_key_value("positionX", str(ground_object.position.x))
-                    aa_item.add_key_value("positionY", str(ground_object.position.y))
+                    self.add_air_defence_item(
+                        coalition_object, ground_object, g, threat_range
+                    )
+
+        self.generate_sam_leash_data(lua_data)
 
         # Generate IADS Lua Item
         iads_object = lua_data.add_item("IADS")
@@ -300,6 +323,74 @@ class LuaGenerator:
         trigger = TriggerStart(comment="Set DCS Retribution data")
         trigger.add_action(DoScript(String(lua_data.create_operations_lua())))
         self.mission.triggerrules.triggers.append(trigger)
+
+    @staticmethod
+    def add_air_defence_item(
+        coalition_object: LuaItem,
+        ground_object: TheaterGroundObject,
+        group: TheaterGroup,
+        threat_range: Distance,
+    ) -> None:
+        aa_item = coalition_object.add_item()
+        aa_item.add_key_value("name", ground_object.name)
+        aa_item.add_key_value("range", str(threat_range.meters))
+        aa_item.add_key_value("positionX", str(ground_object.position.x))
+        aa_item.add_key_value("positionY", str(ground_object.position.y))
+        # Used by the samleash plugin.
+        aa_item.add_key_value("dcsGroupName", group.group_name)
+        aa_item.add_key_value(
+            "coalition", coalition_name(ground_object.control_point.captured)
+        )
+        aa_item.add_key_value("leashRange", str(leash_range(threat_range).meters))
+        aa_item.add_key_value(
+            "leash", "true" if is_leash_site(threat_range) else "false"
+        )
+        aa_item.add_key_value(
+            "shotOnly", "true" if is_shot_only_site(threat_range) else "false"
+        )
+        aa_item.add_key_value(
+            "isShip", "true" if any(u.is_ship for u in group.units) else "false"
+        )
+        aa_item.add_data_array("radarUnits", radar_unit_names(group))
+
+    def generate_sam_leash_data(self, lua_data: LuaData) -> None:
+        settings = lua_data.add_item("SamLeashSettings")
+        settings.add_key_value("marginMeters", str(LEASH_MARGIN.meters))
+
+        flights_object = lua_data.add_item("SamLeashFlights")
+        for flight in self.mission_data.flights:
+            if flight.flight_type not in LEASHED_FLIGHT_TYPES:
+                continue
+            if flight.client_units or flight.aircraft_type.helicopter:
+                continue
+            if not flight.group_name:
+                continue
+            group = self.mission.find_group(flight.group_name)
+            if not isinstance(group, FlyingGroup):
+                continue
+            info = leash_flight_info(flight.flight_type, group)
+            flight_item = flights_object.add_item()
+            flight_item.add_key_value("dcsGroupName", flight.group_name)
+            flight_item.add_key_value("coalition", coalition_name(flight.friendly))
+            flight_item.add_key_value("flightType", flight.flight_type.value)
+            flight_item.add_key_value("roe", str(info.roe))
+            flight_item.add_key_value("resumeMode", info.resume_mode)
+            flight_item.add_key_value("resumeIndex", str(info.resume_index))
+            if flight.flight_type is FlightType.ESCORT:
+                # The escort holds outside SAM cover while this group is inside it.
+                primary = flight.package.primary_flight
+                if primary is not None and primary.group_id > 0:
+                    flight_item.add_key_value("escortedGroupId", str(primary.group_id))
+
+        # Air-to-ground flights (AI and players) the fighters may cover inside
+        # SAM rings.
+        strikers_object = lua_data.add_item("SamLeashStrikers")
+        for flight in self.mission_data.flights:
+            if flight.flight_type not in STRIKER_FLIGHT_TYPES or not flight.group_name:
+                continue
+            striker_item = strikers_object.add_item()
+            striker_item.add_key_value("groupName", flight.group_name)
+            striker_item.add_key_value("coalition", coalition_name(flight.friendly))
 
     def inject_lua_trigger(self, contents: str, comment: str) -> None:
         trigger = TriggerStart(comment=comment)

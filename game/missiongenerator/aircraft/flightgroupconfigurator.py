@@ -23,6 +23,7 @@ from game.lasercodes.lasercode import LaserCode
 from game.missiongenerator.logisticsgenerator import LogisticsGenerator
 from game.munitions.catalog import munition_catalog
 from game.munitions.fitting import loadout_rounds, stock_tracked
+from game.samleash import escort_engage_range
 from game.missiongenerator.missiondata import MissionData, AwacsInfo, TankerInfo
 from game.radio.radios import RadioFrequency, RadioRegistry
 from game.radio.tacan import (
@@ -172,6 +173,7 @@ class FlightGroupConfigurator:
             joker_fuel=bingo_estimator.estimate_joker(),
             custom_name=self.flight.custom_name,
             laser_codes=laser_codes,
+            group_name=str(self.group.name),
         )
 
         self.register_escort_leash()
@@ -193,11 +195,14 @@ class FlightGroupConfigurator:
         if escort_group_id <= 0 or escorted_group_id <= 0:
             return
 
-        engagement_range = (
-            self.flight.coalition.doctrine.sead_escort_engagement_range
-            if self.flight.flight_type == FlightType.SEAD_ESCORT
-            else self.flight.coalition.doctrine.escort_engagement_range
-        ).meters
+        doctrine = self.flight.coalition.doctrine
+        if self.flight.flight_type == FlightType.SEAD_ESCORT:
+            engagement_range = doctrine.sead_escort_engagement_range.meters
+        else:
+            # Matches the escort task's range: shortened near enemy SAM cover.
+            engagement_range = escort_engage_range(
+                self.flight, doctrine.escort_engagement_range
+            ).meters
 
         if self.flight.is_helo:
             engagement_range *= 0.25

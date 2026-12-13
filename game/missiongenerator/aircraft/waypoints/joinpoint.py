@@ -13,6 +13,7 @@ from dcs.task import (
 
 from game.ato import FlightType
 from game.data.doctrine import Doctrine
+from game.samleash import escort_engage_range
 from game.theater import NavalControlPoint
 from game.utils import nautical_miles, feet
 from .pydcswaypointbuilder import PydcsWaypointBuilder
@@ -52,7 +53,10 @@ class JoinPointBuilder(PydcsWaypointBuilder):
             self.configure_escort_tasks(
                 waypoint,
                 targets,
-                max_dist=doctrine.escort_engagement_range.nautical_miles,
+                # Shortened near enemy SAM cover (unchanged for helicopters).
+                max_dist=escort_engage_range(
+                    self.flight, doctrine.escort_engagement_range
+                ).nautical_miles,
                 vertical_spacing=doctrine.escort_spacing.feet,
             )
 
