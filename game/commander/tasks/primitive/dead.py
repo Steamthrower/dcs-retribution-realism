@@ -4,25 +4,38 @@ from dataclasses import dataclass
 
 from game.ato.flighttype import FlightType
 from game.commander.missionproposals import EscortType
-from game.commander.tasks.packageplanningtask import PackagePlanningTask
-from game.commander.theaterstate import TheaterState
+from game.commander.tasks.packageplanningtask import LAYER_TASKS, PackagePlanningTask
+from game.commander.theaterstate import MAX_DEAD_PACKAGES_PER_TURN, TheaterState
 from game.theater.theatergroundobject import IadsGroundObject
 
 
 @dataclass
 class PlanDead(PackagePlanningTask[IadsGroundObject]):
     def preconditions_met(self, state: TheaterState) -> bool:
+        if state.iads_packages_planned >= MAX_DEAD_PACKAGES_PER_TURN:
+            return False
+        if self.target not in state.enemy_air_defenses:
+            return False
+        # MERAD/LORAD sites are always candidates (the IADS is rolled back whether
+        # or not another mission has run into it yet). Other air defences only
+        # once another mission has found them in the way.
         if (
-            self.target not in state.threatening_air_defenses
+            self.target.task not in LAYER_TASKS
+            and self.target not in state.threatening_air_defenses
             and self.target not in state.detecting_air_defenses
         ):
             return False
-        if not self.target_area_preconditions_met(state, ignore_iads=True):
+        # Flags early-warning radars near the target; never blocks on its own.
+        self.target_area_preconditions_met(state, ignore_iads=True)
+        # Only the outer layer: no other live MERAD/LORAD site or SAM ship may
+        # cover the target. It becomes eligible once those are rolled back.
+        if not self.target_in_outer_layer(state):
             return False
         return super().preconditions_met(state)
 
     def apply_effects(self, state: TheaterState) -> None:
         state.eliminate_air_defense(self.target)
+        state.iads_packages_planned += 1
         super().apply_effects(state)
 
     def propose_flights(self) -> None:

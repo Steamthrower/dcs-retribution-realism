@@ -42,6 +42,12 @@ MIN_LEASH_SITE_RANGE = nautical_miles(2)
 #: cruiser at 103 NM, and the SA-10 is 65 NM.
 LONG_RANGE_SAM_THRESHOLD = nautical_miles(110)
 
+#: Auto-planner: a long-range SAM (over LONG_RANGE_SAM_THRESHOLD, i.e. the
+#: SA-5) only blocks targets inside this fraction of its threat range, otherwise
+#: it would put nearly every target on the map out of bounds. The site itself is
+#: still a normal DEAD target.
+LONG_RANGE_BLOCKING_FRACTION = 0.4
+
 #: Added to every ring, so fighters turn before they reach the real envelope.
 LEASH_MARGIN = nautical_miles(5)
 
@@ -73,6 +79,17 @@ def is_leash_site(threat_range: Distance) -> bool:
 def is_shot_only_site(threat_range: Distance) -> bool:
     """True for very long-range SAMs (the SA-5): no ring, only launches count."""
     return threat_range > LONG_RANGE_SAM_THRESHOLD
+
+
+def blocking_threat_range(threat_range: Distance) -> Distance:
+    """Threat range the auto-planner treats as blocking targets.
+
+    The full threat range, except for long-range SAMs (the SA-5), which only
+    count within LONG_RANGE_BLOCKING_FRACTION of it.
+    """
+    if is_shot_only_site(threat_range):
+        return threat_range * LONG_RANGE_BLOCKING_FRACTION
+    return threat_range
 
 
 def leash_range(threat_range: Distance) -> Distance:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import itertools
 import math
-import operator
 from collections.abc import Iterable, Iterator
 from random import randint
 from typing import TYPE_CHECKING, TypeVar
@@ -36,6 +35,11 @@ if TYPE_CHECKING:
 MissionTargetType = TypeVar("MissionTargetType", bound=MissionTarget)
 
 
+def distance_from_bases(target: MissionTarget, bases: Iterable[ControlPoint]) -> float:
+    """Metres from the target to the nearest of the bases (0 if there are none)."""
+    return min((target.distance_to(cp) for cp in bases), default=0.0)
+
+
 class ObjectiveFinder:
     """Identifies potential objectives for the mission planner."""
 
@@ -44,14 +48,16 @@ class ObjectiveFinder:
         self.is_player = is_player
 
     def enemy_air_defenses(self) -> Iterator[IadsGroundObject]:
-        """Iterates over all enemy SAM sites."""
+        """Iterates over all enemy SAM sites, nearest to our side first."""
+        sites: list[IadsGroundObject] = []
         for cp in self.enemy_control_points():
             for ground_object in cp.ground_objects:
                 if ground_object.is_dead:
                     continue
 
                 if isinstance(ground_object, IadsGroundObject):
-                    yield ground_object
+                    sites.append(ground_object)
+        return self._targets_by_range(sites)
 
     def enemy_ships(self) -> Iterator[NavalGroundObject]:
         for cp in self.enemy_control_points():
@@ -72,19 +78,26 @@ class ObjectiveFinder:
         """
         return self._targets_by_range(self.enemy_ships())
 
+    def our_bases(self) -> list[ControlPoint]:
+        """Friendly bases that count as "our side" for target distances.
+
+        Off-map spawn points sit at the map edge, so they are left out unless
+        they are all we have.
+        """
+        friendly = list(self.friendly_control_points())
+        on_map = [cp for cp in friendly if not isinstance(cp, OffMapSpawn)]
+        return on_map or friendly
+
+    def distance_from_our_side(self, target: MissionTarget) -> float:
+        """Metres from the target to the nearest friendly base."""
+        return distance_from_bases(target, self.our_bases())
+
     def _targets_by_range(
         self, targets: Iterable[MissionTargetType]
     ) -> Iterator[MissionTargetType]:
-        target_ranges: list[tuple[MissionTargetType, float]] = []
-        for target in targets:
-            ranges: list[float] = []
-            for cp in self.friendly_control_points():
-                ranges.append(target.distance_to(cp))
-            target_ranges.append((target, min(ranges)))
-
-        target_ranges = sorted(target_ranges, key=operator.itemgetter(1))
-        for target, _range in target_ranges:
-            yield target
+        """Sorts targets nearest to our side (closest friendly base) first."""
+        bases = self.our_bases()
+        return iter(sorted(targets, key=lambda t: distance_from_bases(t, bases)))
 
     def strike_targets(self) -> Iterator[BuildingGroundObject]:
         """Iterates over enemy strike targets.
@@ -92,7 +105,7 @@ class ObjectiveFinder:
         Targets are sorted by their closest proximity to any friendly control
         point (airfield or fleet).
         """
-        targets: list[tuple[BuildingGroundObject, float]] = []
+        targets: list[BuildingGroundObject] = []
         # Building objectives are made of several individual TGOs (one per
         # building).
         found_targets: set[str] = set()
@@ -129,14 +142,9 @@ class ObjectiveFinder:
                     continue
                 if ground_object.name in found_targets:
                     continue
-                ranges: list[float] = []
-                for friendly_cp in self.friendly_control_points():
-                    ranges.append(ground_object.distance_to(friendly_cp))
-                targets.append((ground_object, min(ranges)))
+                targets.append(ground_object)
                 found_targets.add(ground_object.name)
-        targets = sorted(targets, key=operator.itemgetter(1))
-        for target, _range in targets:
-            yield target
+        yield from self._targets_by_range(targets)
 
     def motorpool_targets(self) -> Iterator[MotorpoolGroundObject]:
         """Iterates over enemy motorpool depots worth striking this turn.
@@ -221,22 +229,30 @@ class ObjectiveFinder:
         return self._targets_by_range(airfields)
 
     def convoys(self) -> Iterator[Convoy]:
+        """Enemy convoys heading for the front, nearest to our side first."""
         if self.game.settings.perf_disable_convoys:
             return
+        convoys: list[Convoy] = []
         for front_line in self.front_lines():
-            yield from self.game.coalition_for(
-                self.is_player
-            ).transfers.convoys.travelling_to(
-                front_line.control_point_hostile_to(self.is_player)
+            convoys.extend(
+                self.game.coalition_for(self.is_player).transfers.convoys.travelling_to(
+                    front_line.control_point_hostile_to(self.is_player)
+                )
             )
+        yield from self._targets_by_range(convoys)
 
     def cargo_ships(self) -> Iterator[CargoShip]:
+        """Enemy cargo ships heading for the front, nearest to our side first."""
+        ships: list[CargoShip] = []
         for front_line in self.front_lines():
-            yield from self.game.coalition_for(
-                self.is_player
-            ).transfers.cargo_ships.travelling_to(
-                front_line.control_point_hostile_to(self.is_player)
+            ships.extend(
+                self.game.coalition_for(
+                    self.is_player
+                ).transfers.cargo_ships.travelling_to(
+                    front_line.control_point_hostile_to(self.is_player)
+                )
             )
+        yield from self._targets_by_range(ships)
 
     def friendly_control_points(self) -> Iterator[ControlPoint]:
         """Iterates over all friendly control points."""

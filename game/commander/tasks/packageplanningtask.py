@@ -11,10 +11,12 @@ from typing import Generic, Iterator, Optional, TYPE_CHECKING, TypeVar, Union
 from game.ato.flighttype import FlightType
 from game.ato.package import Package
 from game.commander.missionproposals import EscortType, ProposedFlight, ProposedMission
+from game.commander.objectivefinder import distance_from_bases
 from game.commander.packagefulfiller import PackageFulfiller
 from game.commander.tasks.theatercommandertask import TheaterCommanderTask
 from game.commander.theaterstate import TheaterState
 from game.data.groups import GroupTask
+from game.samleash import MIN_LEASH_SITE_RANGE, blocking_threat_range
 from game.settings import AutoAtoBehavior
 from game.theater import MissionTarget, ControlPoint
 from game.theater.theatergroundobject import IadsGroundObject, NavalGroundObject
@@ -30,6 +32,22 @@ MissionTargetT = TypeVar("MissionTargetT", bound=MissionTarget)
 class RangeType(IntEnum):
     Detection = auto()
     Threat = auto()
+
+
+#: Air-defence tasks that form the layers rolled back by DEAD. SHORAD, AAA and
+#: early-warning radars never make a target ineligible.
+LAYER_TASKS = (GroupTask.LORAD, GroupTask.MERAD)
+
+
+def is_layer_blocker(site: Union[IadsGroundObject, NavalGroundObject]) -> bool:
+    """True if the site can put other targets out of reach ("covers" them).
+
+    Live MERAD and LORAD sites, and ships with surface-to-air weapons reaching
+    further than the smallest sites the SAM leash counts.
+    """
+    if isinstance(site, NavalGroundObject):
+        return site.max_threat_range() > MIN_LEASH_SITE_RANGE
+    return site.task in LAYER_TASKS
 
 
 # TODO: Refactor so that we don't need to call up to the mission planner.
@@ -214,23 +232,90 @@ class PackagePlanningTask(TheaterCommanderTask, Generic[MissionTargetT]):
                     state.threatening_air_defenses.append(iads_threat)
         return not threatened
 
+    def covering_air_defences(
+        self, state: TheaterState
+    ) -> list[Union[IadsGroundObject, NavalGroundObject]]:
+        """Other live MERAD/LORAD sites and SAM ships that keep the target covered.
+
+        A site covers the target if the target is inside its weighted range (the
+        same as the strike checks: aggressiveness margin and corrective factor,
+        with only the inner ring of long-range SAMs). The target never covers
+        itself.
+
+        Mutual support: when the target's own range also reaches the covering
+        site, they protect each other, and only the one nearer to our side counts
+        as the outer layer, so a pair or cluster of neighbouring SAMs can still be
+        rolled back from the near end. A site whose ring reaches the target but
+        not the other way round (a bigger SAM behind it) always protects it.
+
+        Each covering site is flagged as threatening so that DegradeIads knows
+        what to roll back next.
+        """
+        target_distance = (
+            distance_from_bases(self.target, state.our_bases)
+            if state.our_bases
+            else None
+        )
+        target_reach: Optional[Distance] = None
+        if isinstance(
+            self.target, (IadsGroundObject, NavalGroundObject)
+        ) and is_layer_blocker(self.target):
+            target_reach = self._weighted_reach(self.target, state)
+
+        covering: list[Union[IadsGroundObject, NavalGroundObject]] = []
+        all_iads: Iterator[Union[IadsGroundObject, NavalGroundObject]] = (
+            itertools.chain(state.enemy_air_defenses, state.enemy_ships)
+        )
+        for site in all_iads:
+            if site is self.target or not is_layer_blocker(site):
+                continue
+            if self._get_weighted_threat_range(site, state) >= meters(0):
+                continue
+            mutual = (
+                target_reach is not None
+                and meters(site.distance_to(self.target)) < target_reach
+            )
+            if (
+                mutual
+                and target_distance is not None
+                and distance_from_bases(site, state.our_bases) >= target_distance
+            ):
+                # Mutual support, and the target is the nearer of the two.
+                continue
+            covering.append(site)
+            if site not in state.threatening_air_defenses:
+                state.threatening_air_defenses.append(site)
+        return covering
+
+    def target_in_outer_layer(self, state: TheaterState) -> bool:
+        """True if no other live MERAD/LORAD site or SAM ship covers the target."""
+        return not self.covering_air_defences(state)
+
     def _get_weighted_threat_range(
         self,
         iads_threat: Union[IadsGroundObject | NavalGroundObject],
         state: TheaterState,
     ) -> Distance:
         distance = meters(iads_threat.distance_to(self.target))
+        return distance - self._weighted_reach(iads_threat, state)
+
+    def _weighted_reach(
+        self,
+        iads_threat: Union[IadsGroundObject | NavalGroundObject],
+        state: TheaterState,
+    ) -> Distance:
+        """The threat range the planner avoids: threat range (only the inner ring
+        of long-range SAMs) x aggressiveness margin x corrective factor."""
         settings = state.context.coalition.game.settings
         margin = 100 - (
             settings.ownfor_autoplanner_aggressiveness
             if state.context.coalition.player.is_blue
             else settings.opfor_autoplanner_aggressiveness
         )
-        threat_range = iads_threat.max_threat_range() * (margin / 100)
-        corrective_factor = self.corrective_factor_for_type(iads_threat)
-        threat_range *= corrective_factor
-        distance_to_threat = distance - threat_range
-        return distance_to_threat
+        threat_range = blocking_threat_range(iads_threat.max_threat_range()) * (
+            margin / 100
+        )
+        return threat_range * self.corrective_factor_for_type(iads_threat)
 
     def get_flight_size(self) -> int:
         settings = self.target.coalition.game.settings

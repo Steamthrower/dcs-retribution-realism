@@ -29,6 +29,9 @@ class PlanNextAction(CompoundTask[TheaterState]):
         yield [TheaterSupport()]
         yield [ProtectAirSpace()]
         yield [DefendBases()]
+        # Roll back the enemy IADS (nearest outer layer first, capped per turn)
+        # before the other attack missions, so they fly into freed-up airspace.
+        yield [DegradeIads()]
         yield [InterdictReinforcements()]
         yield [AttackBattlePositions()]
         yield [CaptureBases()]
@@ -36,5 +39,4 @@ class PlanNextAction(CompoundTask[TheaterState]):
         yield [AttackBuildings()]
         yield [AttackMotorpools()]
         yield [AttackShips()]
-        yield [DegradeIads()]
         yield [RecoverySupport()]  # for recovery tankers

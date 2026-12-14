@@ -38,6 +38,12 @@ if TYPE_CHECKING:
     from game.transfers import Convoy, CargoShip
 
 
+#: At most this many packages per turn are planned to roll back the enemy IADS
+#: (DEAD, or anti-ship against an air-defence ship), so the other missions still
+#: get aircraft.
+MAX_DEAD_PACKAGES_PER_TURN = 2
+
+
 @dataclass(frozen=True)
 class PersistentContext:
     game_db: GameDb
@@ -74,6 +80,11 @@ class TheaterState(WorldState["TheaterState"]):
     vulnerable_control_points: list[ControlPoint]
     control_point_priority_queue: list[ControlPoint]
     priority_cp: Optional[ControlPoint]
+    #: Friendly bases that count as "our side" when sorting targets nearest-first.
+    our_bases: list[ControlPoint] = dataclasses.field(default_factory=list)
+    #: Packages planned this turn by DegradeIads (DEAD, or anti-ship against an
+    #: air-defence ship). Capped at MAX_DEAD_PACKAGES_PER_TURN.
+    iads_packages_planned: int = 0
 
     def _rebuild_threat_zones(self) -> None:
         """Recreates the theater's threat zones based on the current planned state."""
@@ -152,6 +163,8 @@ class TheaterState(WorldState["TheaterState"]):
             vulnerable_control_points=self.vulnerable_control_points,
             control_point_priority_queue=self.control_point_priority_queue,
             priority_cp=self.priority_cp,
+            our_bases=self.our_bases,
+            iads_packages_planned=self.iads_packages_planned,
         )
 
     @classmethod
@@ -210,7 +223,7 @@ class TheaterState(WorldState["TheaterState"]):
             detecting_air_defenses=[],
             enemy_convoys=list(finder.convoys()),
             enemy_shipping=list(finder.cargo_ships()),
-            enemy_ships=list(finder.enemy_ships()),
+            enemy_ships=list(finder.threatening_ships()),
             enemy_battle_positions=battle_postitions,
             oca_targets=list(
                 finder.oca_targets(
@@ -226,4 +239,5 @@ class TheaterState(WorldState["TheaterState"]):
             priority_cp=(
                 ordered_capturable_points[0] if ordered_capturable_points else None
             ),
+            our_bases=finder.our_bases(),
         )
