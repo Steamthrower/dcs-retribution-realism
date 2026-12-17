@@ -1,0 +1,30 @@
+description:
+  The Eurofighter Typhoon is a twin-engine, canard-delta wing multirole fighter
+  developed by a consortium of Airbus, BAE Systems and Leonardo for the air forces of
+  the United Kingdom, Germany, Italy and Spain, and later exported to Austria, Saudi
+  Arabia, Oman, Kuwait and Qatar. Designed first as an air superiority fighter, the
+  Tranche 2 aircraft added precision ground attack with laser-guided bombs and a
+  targeting pod. This is the EF-2000 Tranche 2 Block 15 from the community EF-2000 mod.
+introduced: 2008
+manufacturer: Eurofighter GmbH
+origin: Europe
+price: 24
+role: Multirole Fighter
+max_range: 400
+variants:
+  EF-2000 Typhoon: {}
+# Drafted values (price, introduced, max_range, task weights) need review.
+# Air-to-air sits just below the F-15C; air-to-ground is limited to laser-guided
+# bombs (Paveway IV, GBU-48) and the Litening pod, so it ranks below dedicated
+# strike aircraft. No anti-radiation or anti-ship weapons on the mod's pylons.
+tasks:
+  BAI: 400
+  BARCAP: 530
+  CAS: 400
+  Escort: 530
+  Fighter sweep: 530
+  Intercept: 530
+  OCA/Aircraft: 400
+  OCA/Runway: 350
+  Strike: 380
+  TARCAP: 530

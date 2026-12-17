@@ -959,6 +959,9 @@ class Faction:
         # CLP E7a Wedgetail Mod
         if not mod_settings.e7a_wedgetail:
             self.remove_aircraft("CLP_E7a")
+        # Eurofighter EF-2000 Typhoon
+        if not mod_settings.ef2000_typhoon:
+            self.remove_aircraft("Eurofighter")
         # MiG-31BM
         if not mod_settings.mig31bm_foxhound:
             self.remove_aircraft("MiG-31BM")
