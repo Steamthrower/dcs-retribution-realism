@@ -198,9 +198,12 @@ class StateData:
         # Try to process every event that could indicate a unit was killed, even if it is
         # inefficient and results in duplication as the logic DCS uses to trigger the various
         # event types is not clear and may change over time.
+        # Kills from a collision (DCS names the other object as the weapon) are
+        # deaths too, but are kept out of kill_events so they credit no kill.
         killed_units = clean_unit_list(
             data.get("unit_lost_events", [])
             + data.get("kill_events", [])
+            + data.get("collision_kill_events", [])
             + data.get("crash_events", [])
             + data.get("dead_events", [])
         )

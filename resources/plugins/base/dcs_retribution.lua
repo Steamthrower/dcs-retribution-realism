@@ -8,6 +8,7 @@ crash_events = {} -- killed aircraft will be added via S_EVENT_CRASH event
 dead_events = {} -- killed units will be added via S_EVENT_DEAD event
 unit_lost_events = {} -- killed units will be added via S_EVENT_UNIT_LOST
 kill_events = {} -- killed units will be added via S_EVENT_KILL 
+collision_kill_events = {} -- units killed in a collision (S_EVENT_KILL with another object as the "weapon"): dead, but no kill credit
 base_capture_events = {}
 destroyed_objects_positions = {} -- will be added via S_EVENT_DEAD event
 ammo_reports = {} -- limited precision munitions: unit name -> {DCS weapon type name -> count}
@@ -48,6 +49,7 @@ function write_state()
         ["base_capture_events"] = base_capture_events,
 		["unit_lost_events"] = unit_lost_events,
 		["kill_events"] = kill_events,
+        ["collision_kill_events"] = collision_kill_events,
         ["mission_ended"] = mission_ended,
         ["destroyed_objects_positions"] = destroyed_objects_positions,
         ["ammo_reports"] = ammo_reports,
@@ -239,6 +241,7 @@ end
 -- and one pending health check per aircraft on the ground.
 local HEALTH_CHECK_DELAY_SECONDS = 1 -- getLife() is sometimes stale at the moment of the hit
 local OBJECT_CATEGORY_UNIT = Object.Category.UNIT
+local OBJECT_CATEGORY_STATIC = Object.Category.STATIC
 local UNIT_CATEGORY_AIRPLANE = Unit.Category.AIRPLANE
 local UNIT_CATEGORY_HELICOPTER = Unit.Category.HELICOPTER
 local health_check_pending = {} -- unit name -> true while a health check is scheduled
@@ -272,13 +275,39 @@ local function flush_parked_health_checks()
     end
 end
 
-local function on_hit(target)
+-- In a collision DCS gives the other aircraft, ship or object as the event's
+-- "weapon" (a Unit or StaticObject, not a Weapon), usually with no shooter.
+-- That is neither a weapon hit nor a kill: with "Non-combat aircraft losses
+-- don't count" on, an aircraft lost in a collision is forgiven. Some events
+-- only carry a weapon name; a name equal to the initiator's own type is the
+-- same thing.
+local function is_collision(event)
+    local weapon = event.weapon
+    if weapon and weapon.getCategory then
+        local category = weapon:getCategory()
+        if category == OBJECT_CATEGORY_UNIT or category == OBJECT_CATEGORY_STATIC then
+            return true
+        end
+    end
+    local weapon_name = event.weapon_name
+    local initiator = event.initiator
+    if weapon_name and initiator and initiator.getTypeName then
+        return initiator:getTypeName() == weapon_name
+    end
+    return false
+end
+
+local function on_hit(event)
+    local target = event.target
     -- Current DCS returns the object category and the unit category together.
     local object_category, unit_category = target:getCategory()
     if object_category ~= OBJECT_CATEGORY_UNIT then
         return
     end
     if unit_category ~= UNIT_CATEGORY_AIRPLANE and unit_category ~= UNIT_CATEGORY_HELICOPTER then
+        return
+    end
+    if is_collision(event) then
         return
     end
     local name = target:getName()
@@ -314,7 +343,7 @@ local function onEvent(event)
     if id == EVENT_HIT then
         local target = event.target
         if target and target.getCategory then
-            pcall(on_hit, target)
+            pcall(on_hit, event)
         end
         return
     end
@@ -330,7 +359,13 @@ local function onEvent(event)
     end
 	
 	if id == EVENT_KILL and event.target then
-        kill_events[#kill_events + 1] = event.target.getName(event.target)
+        local name = event.target.getName(event.target)
+        local ok, collided = pcall(is_collision, event)
+        if ok and collided then
+            collision_kill_events[#collision_kill_events + 1] = name
+        else
+            kill_events[#kill_events + 1] = name
+        end
         dirty_state = true
     end
 

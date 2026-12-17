@@ -161,6 +161,44 @@ def test_no_hit_and_no_kill_is_forgiven(side: Player) -> None:
 
 
 @pytest.mark.parametrize("side", BOTH_SIDES)
+def test_collision_is_forgiven(side: Player) -> None:
+    # A deck collision: the script records no hit and files the kill as a
+    # collision kill, so the aircraft is dead but no kill is credited.
+    jet = _aircraft(side)
+    debriefing = _debrief(
+        {
+            "collision_kill_events": ["Jet"],
+            "unit_lost_events": ["Jet"],
+            "hit_aircraft": [],
+        },
+        {"Jet": jet},
+    )
+    assert _counted(debriefing) == []
+    assert debriefing.air_losses.non_combat == [jet]
+
+
+@pytest.mark.parametrize("side", BOTH_SIDES)
+def test_collision_after_weapon_hit_counts(side: Player) -> None:
+    jet = _aircraft(side)
+    debriefing = _debrief(
+        {"collision_kill_events": ["Jet"], "hit_aircraft": {"Jet": True}},
+        {"Jet": jet},
+    )
+    assert _counted(debriefing) == [jet]
+
+
+def test_collision_kill_alone_is_a_death() -> None:
+    # Counted when the setting is off, even if DCS sent no other death event.
+    jet = _aircraft(Player.BLUE)
+    debriefing = _debrief(
+        {"collision_kill_events": ["Jet"], "hit_aircraft": []},
+        {"Jet": jet},
+        forgive=False,
+    )
+    assert _counted(debriefing) == [jet]
+
+
+@pytest.mark.parametrize("side", BOTH_SIDES)
 def test_human_with_no_hit_counts(side: Player) -> None:
     jet = _aircraft(side, human=True)
     debriefing = _debrief({"crash_events": ["Jet"], "hit_aircraft": []}, {"Jet": jet})
@@ -382,6 +420,11 @@ def test_state_data_keeps_sources_separate() -> None:
     )
     assert data.killed_aircraft == ["Jet"]
     assert data.kill_credited_aircraft == frozenset({"Jet"})
+    collided = StateData.from_json(
+        {"collision_kill_events": ["Jet"]}, cast(Any, unit_map)
+    )
+    assert collided.killed_aircraft == ["Jet"]
+    assert collided.kill_credited_aircraft == frozenset()
     assert data.hit_aircraft == frozenset({"Jet", "Other"})
     assert data.hit_data_available
     assert data.parked_health == {"Parked": 0.5}
