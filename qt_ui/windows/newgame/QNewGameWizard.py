@@ -92,6 +92,7 @@ class NewGameWizard(QtWidgets.QWizard):
             a7e_corsair2=self.field("a7e_corsair2"),
             ea6b_prowler=self.field("ea6b_prowler"),
             e7a_wedgetail=self.field("e7a_wedgetail"),
+            ef2000_typhoon=self.field("ef2000_typhoon"),
             f4bc_phantom=self.field("f4bc_phantom"),
             f15d_baz=self.field("f15d_baz"),
             f_15_idf=self.field("f_15_idf"),

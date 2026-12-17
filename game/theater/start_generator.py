@@ -78,6 +78,7 @@ class ModSettings:
     a7e_corsair2: bool = False
     ea6b_prowler: bool = False
     e7a_wedgetail: bool = False
+    ef2000_typhoon: bool = False
     f4bc_phantom: bool = False
     f4e_expanded_weapons: bool = False
     f9f_panther: bool = False

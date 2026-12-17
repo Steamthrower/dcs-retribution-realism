@@ -98,6 +98,8 @@ class GeneratorOptions(QtWidgets.QWizardPage):
         self.registerField("ea6b_prowler", self.ea6b_prowler)
         self.e7a_wedgetail = QtWidgets.QCheckBox()
         self.registerField("e7a_wedgetail", self.e7a_wedgetail)
+        self.ef2000_typhoon = QtWidgets.QCheckBox()
+        self.registerField("ef2000_typhoon", self.ef2000_typhoon)
         self.hercules = QtWidgets.QCheckBox()
         self.registerField("hercules", self.hercules)
         self.oh_6 = QtWidgets.QCheckBox()
@@ -235,6 +237,7 @@ class GeneratorOptions(QtWidgets.QWizardPage):
             ),
             ("EA-6B Prowler (v2.9.4.102)", self.ea6b_prowler),
             ("E-7A Wedgetail (AI Only, EW Capable)", self.e7a_wedgetail),
+            ("Eurofighter EF-2000 Typhoon (v2.0)", self.ef2000_typhoon),
             ("F-100 Super Sabre (v2.7.18.30765 patch 20.10.22)", self.f100_supersabre),
             ("F-104 Starfighter (v2.7.11.222.01)", self.f104_starfighter),
             ("F-105 Thunderchief (v2.7.12.23x)", self.f105_thunderchief),
@@ -317,6 +320,7 @@ class GeneratorOptions(QtWidgets.QWizardPage):
         self.a7e_corsair2.setChecked(s.get("a7e_corsair2", False))
         self.ea6b_prowler.setChecked(s.get("ea6b_prowler", False))
         self.e7a_wedgetail.setChecked(s.get("e7a_wedgetail", False))
+        self.ef2000_typhoon.setChecked(s.get("ef2000_typhoon", False))
         self.hercules.setChecked(s.get("hercules", False))
         self.uh_60l.setChecked(s.get("uh_60l", False))
         self.f4bc_phantom.setChecked(s.get("f4bc_phantom", False))

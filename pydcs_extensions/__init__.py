@@ -17,6 +17,7 @@ from .f4e_expanded_weapons import *
 from .f22a import *
 from .f4 import *
 from .f84g import *
+from .ef2000 import *
 from .f111c import *
 from .fa18efg import *
 from .frenchpack import *
