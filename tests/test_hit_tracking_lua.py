@@ -199,3 +199,98 @@ def test_mission_end_saves_hits_and_pending_health(lua: Any) -> None:
     assert lua.eval("saved_state.hit_aircraft['Late']") is True
     assert lua.eval("saved_state.parked_health['Late']") == pytest.approx(0.5)
     assert lua.eval("saved_state.mission_ended") is True
+
+
+# --- Collisions -----------------------------------------------------------
+# DCS reports two aircraft (or an aircraft and a ship or object) colliding as a
+# hit, and sometimes a kill, with the other object as the "weapon". Those are
+# not weapon hits or kill credits, so "Non-combat aircraft losses don't count"
+# forgives an aircraft lost that way.
+
+
+def test_collision_hit_is_not_a_weapon_hit(lua: Any) -> None:
+    lua.execute("""
+        e2 = make_unit('E-2', Unit.Category.AIRPLANE, false, 30)
+        f14 = make_unit('F-14', Unit.Category.AIRPLANE, false, 30)
+        ship = make_unit('Carrier', Unit.Category.SHIP, false, 100)
+        handler({id = world.event.S_EVENT_HIT, target = e2, weapon = f14})
+        handler({id = world.event.S_EVENT_HIT, target = f14, weapon = ship})
+        """)
+    assert lua.eval("count(hit_aircraft)") == 0
+    assert lua.eval("pending_health_checks()") == 0
+    assert lua.eval("dirty_state") is False
+
+
+def test_collision_with_static_object_is_not_a_weapon_hit(lua: Any) -> None:
+    lua.execute("""
+        jet = make_unit('Jet', Unit.Category.AIRPLANE, false, 30)
+        crane = {getCategory = function() return Object.Category.STATIC end}
+        handler({id = world.event.S_EVENT_HIT, target = jet, weapon = crane})
+        """)
+    assert lua.eval("count(hit_aircraft)") == 0
+
+
+def test_weapon_hit_still_counts(lua: Any) -> None:
+    lua.execute("""
+        jet = make_unit('Jet', Unit.Category.AIRPLANE, true, 30)
+        shooter = make_unit('Shooter', Unit.Category.AIRPLANE, true, 30)
+        function shooter:getTypeName() return 'MiG-21Bis' end
+        missile = {getCategory = function() return Object.Category.WEAPON end}
+        handler({id = world.event.S_EVENT_HIT, target = jet, initiator = shooter,
+                 weapon = missile, weapon_name = 'R-60M'})
+        """)
+    assert lua.eval("hit_aircraft['Jet']") is True
+
+
+def test_collision_kill_is_a_death_without_kill_credit(lua: Any) -> None:
+    lua.execute("""
+        e2 = make_unit('E-2', Unit.Category.AIRPLANE, false, 30)
+        f14 = make_unit('F-14', Unit.Category.AIRPLANE, false, 30)
+        handler({id = world.event.S_EVENT_KILL, target = e2, weapon = f14})
+        """)
+    assert lua.eval("count(kill_events)") == 0
+    assert lua.eval("collision_kill_events[1]") == "E-2"
+    assert lua.eval("dirty_state") is True
+
+
+def test_collision_kill_given_by_weapon_name_only(lua: Any) -> None:
+    lua.execute("""
+        e2 = make_unit('E-2', Unit.Category.AIRPLANE, false, 30)
+        f14 = make_unit('F-14', Unit.Category.AIRPLANE, false, 30)
+        function f14:getTypeName() return 'F-14B' end
+        handler({id = world.event.S_EVENT_KILL, target = e2, initiator = f14,
+                 weapon_name = 'F-14B'})
+        """)
+    assert lua.eval("count(kill_events)") == 0
+    assert lua.eval("count(collision_kill_events)") == 1
+
+
+def test_weapon_kill_is_credited(lua: Any) -> None:
+    lua.execute("""
+        jet = make_unit('Jet', Unit.Category.AIRPLANE, true, 30)
+        shooter = make_unit('Shooter', Unit.Category.AIRPLANE, true, 30)
+        function shooter:getTypeName() return 'MiG-21Bis' end
+        handler({id = world.event.S_EVENT_KILL, target = jet, initiator = shooter,
+                 weapon_name = 'GSh-23'})
+        """)
+    assert lua.eval("kill_events[1]") == "Jet"
+    assert lua.eval("count(collision_kill_events)") == 0
+
+
+def test_broken_weapon_object_still_credits_the_kill(lua: Any) -> None:
+    lua.execute("""
+        jet = make_unit('Jet', Unit.Category.AIRPLANE, true, 30)
+        gone = {getCategory = function() error('object does not exist') end}
+        handler({id = world.event.S_EVENT_KILL, target = jet, weapon = gone})
+        """)
+    assert lua.eval("kill_events[1]") == "Jet"
+
+
+def test_mission_end_saves_collision_kills(lua: Any) -> None:
+    lua.execute("""
+        e2 = make_unit('E-2', Unit.Category.AIRPLANE, false, 30)
+        f14 = make_unit('F-14', Unit.Category.AIRPLANE, false, 30)
+        handler({id = world.event.S_EVENT_KILL, target = e2, weapon = f14})
+        handler({id = world.event.S_EVENT_MISSION_END})
+        """)
+    assert lua.eval("saved_state.collision_kill_events[1]") == "E-2"
