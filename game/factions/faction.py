@@ -975,14 +975,11 @@ class Faction:
         # Tornado f.3 ADV (1.0)
         if not mod_settings.tornado_adv:
             self.remove_aircraft("Tornado_ADV")
-        # VSN F35A/B/C
+        # Zilla Simulations F-35A/B/C (VSN_F35 type ids)
         if not mod_settings.VSN_F35:
             self.remove_aircraft("VSN_F35A")
             self.remove_aircraft("VSN_F35B")
             self.remove_aircraft("VSN_F35C")
-            self.remove_aircraft("VSN_F35A_AG")
-            self.remove_aircraft("VSN_F35B_AG")
-            self.remove_aircraft("VSN_F35C_AG")
         # Warpig Productions F-111C v2.260103
         if not mod_settings.f111c:
             self.remove_aircraft("F111C")

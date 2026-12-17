@@ -1,6 +1,7 @@
 # Retribution v1.6.0
 
 ## Features/Improvements
+* **[Modding]** Switch F-35A/B/C support from the VSN mod to the Zilla Simulations F-35 (v31_68), which reuses the VSN type names: 14 pylons with the AIM-260A, Meteor, SDB, JSOW, AARGM-ER and SLAM-ER. The separate F-35 (A/G) types are merged into the F-35A/B/C, so each now flies both air-to-air and ground-attack tasks; old saves load the A/G squadrons as the matching F-35. The original VSN mod is no longer supported.
 * **[Modding]** Added support for the CurrentHill Iran Military Assets pack: the Shahed-136 launcher, two IRGCN fast-attack craft, and a new `[CH] Iran 2020` faction, behind a New Game mods checkbox. (#886)
 * **[Kneeboard]** Use a light-grey daytime kneeboard background instead of near-white, to avoid glare under HDR / Auto-HDR while staying readable in daylight.
 * **[UX]** Hovering a friendly flight's route line on the map highlights it in yellow, and clicking it selects that flight's package (and the flight) in the ATO sidebar.

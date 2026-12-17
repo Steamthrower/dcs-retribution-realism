@@ -29,10 +29,17 @@ variants:
   F-35A Lightning II: {}
 utc_kneeboard: true
 tasks:
+  Armed Recon: 500
+  BAI: 740
   BARCAP: 450
+  CAS: 740
   Escort: 450
   Fighter sweep: 450
   Intercept: 450
+  OCA/Aircraft: 740
+  OCA/Runway: 600
+  SEAD Sweep: 800
+  Strike: 600
   TARCAP: 450
 
 has_built_in_ecm: true

@@ -464,6 +464,10 @@ class AircraftType(UnitType[Type[FlyingType]]):
             "F-15E Strike Eagle (AI)": "F-15E Strike Eagle",
             "[CH] Tu-95MSM": "Tu-95MS Bear-H",
             "[CH] Mi-28N AH": "Mi-28N Havoc",
+            # Zilla F-35 merged the VSN A/G airframes into the main types.
+            "F-35A Lightning II (A/G)": "F-35A Lightning II",  # VSN_F35A
+            "F-35B Lightning II (A/G)": "F-35B Lightning II",  # VSN_F35B
+            "F-35C Lightning II (A/G)": "F-35C Lightning II",  # VSN_F35C
         }
 
     @classmethod

@@ -44,6 +44,7 @@ class MigrationUnpickler(pickle.Unpickler):
             self._handle_ch_usa_assets,
             self._handle_ch_ukraine_assets,
             self._handle_su30,
+            self._handle_vsn_f35,
             self._handle_misc,
         ]
 
@@ -291,7 +292,20 @@ class MigrationUnpickler(pickle.Unpickler):
             return Su_30MKM
 
         return None
-    
+
+    def _handle_vsn_f35(self, module: str, name: str) -> Any:
+        """Zilla F-35: the VSN A/G airframes were merged into the main types."""
+        if module != "pydcs_extensions.VSN_F35.VSN_F35":
+            return None
+        from pydcs_extensions.VSN_F35 import VSN_F35A, VSN_F35B, VSN_F35C
+
+        merged = {
+            "VSN_F35A_AG": VSN_F35A,
+            "VSN_F35B_AG": VSN_F35B,
+            "VSN_F35C_AG": VSN_F35C,
+        }
+        return merged.get(name)
+
     def _handle_misc(self, module: str, name: str) -> Any:
         """Handle migrations for mods"""
         if module == "pydcs_extensions.f4b.f4b":
