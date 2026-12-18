@@ -23,6 +23,7 @@ from dcs.unittype import VehicleType
 from game.coalition import Coalition
 from game.data.units import UnitClass
 from game.dcs.groundunittype import GroundUnitType
+from game.missiongenerator.armevasion import enable_arm_evasion
 from game.missiongenerator.groundforcepainter import (
     GroundForcePainter,
 )
@@ -613,6 +614,7 @@ class PretenseGroundObjectGenerator(GroundObjectGenerator):
             self._register_theater_unit(unit, vehicle_group.units[-1])
         if vehicle_group is None:
             raise RuntimeError(f"Error creating VehicleGroup for {group_name}")
+        enable_arm_evasion(vehicle_group, [u.unit_type for u in units])
         return vehicle_group
 
 

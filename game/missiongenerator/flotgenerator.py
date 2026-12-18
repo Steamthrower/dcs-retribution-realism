@@ -30,6 +30,7 @@ from dcs.unitgroup import VehicleGroup
 
 from game.callsigns import callsign_for_support_unit
 from game.data.units import UnitClass
+from game.missiongenerator.armevasion import enable_arm_evasion
 from game.dcs.aircrafttype import AircraftType
 from game.dcs.groundunittype import GroundUnitType
 from game.ground_forces.ai_ground_planner import (
@@ -1095,6 +1096,7 @@ class FlotGenerator:
             group.points[0].tasks.append(OptAlarmState(2))
         else:
             group.points[0].tasks.append(OptAlarmState(1))
+        enable_arm_evasion(group, [unit_type])
 
         self.unit_map.add_front_line_units(group, cp, unit_type)
 

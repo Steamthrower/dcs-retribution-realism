@@ -57,6 +57,7 @@ from dcs.unitgroup import MovingGroup, ShipGroup, StaticGroup, VehicleGroup
 from dcs.unittype import ShipType, VehicleType
 from dcs.vehicles import vehicle_map, Unarmed, Fortification as VehicleFortification
 
+from game.missiongenerator.armevasion import enable_arm_evasion
 from game.missiongenerator.groundforcepainter import (
     NavalForcePainter,
     GroundForcePainter,
@@ -359,6 +360,7 @@ class GroundObjectGenerator:
         if vehicle_group is None:
             raise RuntimeError(f"Error creating VehicleGroup for {group_name}")
         vehicle_group.hidden_on_mfd = self.ground_object.hide_on_mfd
+        enable_arm_evasion(vehicle_group, [u.unit_type for u in units])
         return vehicle_group
 
     def create_ship_group(
