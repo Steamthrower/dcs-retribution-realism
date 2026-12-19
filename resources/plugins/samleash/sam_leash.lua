@@ -44,6 +44,19 @@
 -- later. Every order has a number, so a delayed rebuild for a replaced order
 -- does nothing. DCS decides itself how the jet manoeuvres: its threat
 -- reaction outranks any route.
+-- Hard turn (hardTurn): left to itself DCS turns a jet cold gently (about a
+-- minute for 180 degrees). When the cold heading is hardTurn.MIN_ANGLE or more
+-- off the track, the route starts with DCS's Aerobatics "TURN" instead: the
+-- exact angle, the shorter way, hardTurn.G (tested in DCS: about 20 s, level,
+-- but it costs speed). It is part of the route, so DCS flies on to the escape
+-- point by itself. From a dive or climb the jet levels off first, so the turn is
+-- ordered at the height where it can do that (hardTurn.levelOff) and it is given
+-- longer to get going. The normal turn is used when the jet is too slow, too
+-- low (after levelling off), or a missile is in flight at it. The turn is watched every hardTurn.TICK; if it
+-- is not happening (HARD TURN FAILED) the normal route is sent and no hard turn
+-- is tried for hardTurn.RETRY; if a missile is fired at the jet (HARD TURN
+-- STOPPED) the normal route is sent and DCS evades. Drags use it too; escorts
+-- do not.
 -- Hands off: a jet on the ground is never leashed, and a leashed jet that
 -- lands is let go without a route (LANDED). A jet that rejects its rebuilt
 -- cold route twice (hasTask=false, e.g. DCS sending it home at bingo fuel) is
@@ -208,6 +221,24 @@ local escortDepth = {
     MIN_COLD = 15,                   -- and turned away at least this many seconds
     SPEED = 450 * NM / 3600,         -- m/s (450 kt) on the cold leg
     NO_STRIKERS_LOG_RANGE = 5 * NM,  -- "no strikers" is logged once within this of a keep-out line
+}
+-- Hard turn onto the cold heading (see the header).
+local hardTurn = {
+    ENABLED = true,
+    G = 5,                           -- asked for; the F-4E and MiG-23 reach about 4
+    MIN_ANGLE = 60,                  -- degrees to turn: less than this, the normal turn
+    MIN_SPEED = 280 * NM / 3600,     -- m/s indicated (280 kt): slower jets cannot pull
+    MIN_HEIGHT = 3000 * FEET,        -- above the highest ground on the way, once level
+    TICK = 0.5,                      -- seconds between looks at a turning jet
+    DONE_ANGLE = 20,                 -- this close to the cold heading: turn done
+    ROLL_IN = 3,                     -- seconds to roll into the turn (seen in DCS: 2 to 3)
+    LEVEL_OFF_G = 4,                 -- pull (above 1G) out of a dive or climb, fits DCS flights ...
+    LEVEL_OFF_DELAY = 2,             -- ... seconds before that pull bites
+    PROGRESS_TIME = 5,               -- once rolled in and level, in any this many seconds ...
+    PROGRESS_ANGLE = 15,             -- ... it must turn at least this many degrees
+    MAX_HEIGHT_LOSS = 2000 * FEET,   -- below where it should level off
+    TIMEOUT = 35,                    -- seconds once level (fast jets need almost 30 for 180 degrees)
+    RETRY = 60,                      -- seconds without hard turns after one failed
 }
 diag.DAMAGE_THRESHOLD = 0.99          -- health fraction below which a jet counts as damaged
 diag.DIVE_SINK = 6000 * FEET / 60     -- m/s: sink rate that counts as a dive (6,000 ft/min)
@@ -806,12 +837,17 @@ end
 
 -- Run cold from p (velocity v) to (x, z), turning the short way, at a fixed
 -- altitude EGRESS_CLEARANCE above the highest ground on the way: jets above it
--- dive down to it, jets below it climb up to it.
+-- dive down to it, jets below it climb up to it. With a hard turn (turn, from
+-- hardTurn.plan) the route starts with it, where the jet can level off, and
+-- needs no lead-in point.
 local coldRouteEngage = COLD_ROUTE_ENGAGE_TASK
 
-local function bugOutTask(p, v, x, z, floor)
+local function bugOutTask(p, v, x, z, floor, turn)
     floor = floor or 0
-    local lx, lz = leadInPoint(p, v, x, z)
+    local lx, lz = nil, nil
+    if not turn then
+        lx, lz = leadInPoint(p, v, x, z)
+    end
     local altitude
     local turnAltitude
     if lx then
@@ -859,6 +895,13 @@ local function bugOutTask(p, v, x, z, floor)
             },
         },
     } or nil
+    if turn then
+        turnAltitude = turn.levelAltitude
+        defend = { hardTurn.task(turn), defend and defend[1] }
+        if defend[2] then
+            defend[2].number = 2
+        end
+    end
     local points = { routePoint(p.x, p.z, turnAltitude or altitude, FLOW_COLD_SPEED, defend) }
     if lx then
         points[#points + 1] = routePoint(lx, lz, turnAltitude, FLOW_COLD_SPEED)
@@ -886,6 +929,10 @@ local function egressConflicts(threats, p, v, x, z, siteList)
                 if lx then
                     d = math.min(segmentDistance(p.x, p.z, lx, lz, site.x, site.z),
                         segmentDistance(lx, lz, x, z, site.x, site.z))
+                    if hardTurn.ENABLED then
+                        -- A hard turn skips the turn point: clear that way too.
+                        d = math.min(d, segmentDistance(p.x, p.z, x, z, site.x, site.z))
+                    end
                 else
                     d = segmentDistance(p.x, p.z, x, z, site.x, site.z)
                 end
@@ -1412,6 +1459,10 @@ local function pruneWeapons(list)
     return alive
 end
 
+local function isBuggingOut(jet)
+    return jet.held and not jet.holding
+end
+
 -- True while the lead is bugging out (not while it holds at the edge).
 local function leadHeld(flight, lead)
     local jet = flight.jets[lead:getName()]
@@ -1514,7 +1565,207 @@ local function rejoinWingmen(c)
     end
 end
 
--- Give one jet orders to fly cold on its current combined heading.
+-------------------------------------------------------------------------------
+-- Hard turn
+-------------------------------------------------------------------------------
+
+-- Indicated airspeed (m/s) from true airspeed and height, standard atmosphere.
+function hardTurn.indicated(v, altitude)
+    local density = math.max(0.05, 1 - 2.25577e-5 * altitude) ^ 4.2559
+    return math.sqrt((v.x * v.x + v.y * v.y + v.z * v.z) * density)
+end
+
+function hardTurn.missileUp(jet)
+    jet.a2aMissiles = pruneWeapons(jet.a2aMissiles)
+    if missileInFlight(jet) or #jet.a2aMissiles > 0 then
+        return true
+    end
+    for _, info in pairs(jet.threats) do
+        if info.shot and info.at == timer.getTime() then
+            return true -- fired this instant: the missile is not listed yet
+        end
+    end
+    return false
+end
+
+-- Where a jet at height y (velocity v) can be level, how many seconds the
+-- pull takes, and its dive (negative) or climb angle in degrees. Compared with
+-- DCS flights: 13 deg dive 515ft (flown 690), 8 deg dive 390ft (340), 60 deg
+-- dive at 730kt 7,600ft (5,700), 11 deg climb 400ft (420).
+function hardTurn.levelOff(y, v)
+    local speed = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    local angle = math.asin(math.max(-1, math.min(1, v.y / math.max(speed, 1))))
+    local pull = hardTurn.LEVEL_OFF_G * 9.81
+    local change = speed * speed / pull * (1 - math.cos(angle)) + math.abs(v.y) * hardTurn.LEVEL_OFF_DELAY
+    return y + (v.y < 0 and -change or change), speed * math.abs(angle) / pull, math.deg(angle)
+end
+
+-- A hard turn from p (velocity v) towards (x, z), the shorter way, or nil and
+-- why the normal turn is used ("" when the jet hardly has to turn).
+function hardTurn.plan(jet, p, v, x, z)
+    if not hardTurn.ENABLED or math.abs(v.x) + math.abs(v.z) < 1 then
+        return nil, ""
+    end
+    local track, cold = math.atan2(v.z, v.x), math.atan2(z - p.z, x - p.x)
+    local diff = math.deg((cold - track + math.pi) % (2 * math.pi) - math.pi)
+    if math.abs(diff) < hardTurn.MIN_ANGLE then
+        return nil, ""
+    end
+    local now = timer.getTime()
+    local speed = hardTurn.indicated(v, p.y)
+    local level, pullTime, angle = hardTurn.levelOff(p.y, v)
+    local lowest, ahead = math.min(p.y, level), 10 + pullTime
+    if now < (jet.hardTurnAfter or 0) then
+        return nil, ", normal turn (the last hard turn failed)"
+    elseif hardTurn.missileUp(jet) then
+        return nil, ", normal turn (missile in flight)"
+    elseif speed < hardTurn.MIN_SPEED then
+        return nil, string.format(", normal turn (too slow: %dkt indicated)", speed * 3600 / NM)
+    elseif lowest - highestGround(p.x, p.z, x, z) < hardTurn.MIN_HEIGHT
+        or lowest - highestGround(p.x, p.z, p.x + v.x * ahead, p.z + v.z * ahead) < hardTurn.MIN_HEIGHT then
+        return nil, ", normal turn (too low)"
+    end
+    local right = diff > 0
+    local turn = {
+        sector = math.floor(math.abs(diff) + 0.5),
+        right = right,
+        cold = cold,
+        startedAt = now,
+        startAltitude = p.y,
+        levelAltitude = level,
+        lowest = lowest,
+        settle = hardTurn.ROLL_IN + pullTime, -- before it can be expected to turn
+        speed = math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z),
+        track = track,
+        turned = 0,
+        history = {},
+        peakG = 0,
+        v = v,
+        at = now,
+    }
+    local note = string.format(", hard turn %s %d deg", right and "right" or "left", turn.sector)
+    if math.abs(angle) >= 3 then
+        note = note .. string.format(" from a %d deg %s, level at %s", math.floor(math.abs(angle) + 0.5),
+            angle < 0 and "dive" or "climb", ft(level))
+    end
+    return turn, note
+end
+
+-- The DCS task, as the Mission Editor writes it (me_action_db.lua), including
+-- its misspelt names. Speed in km/h; SIDE 0 is left, 1 is right.
+function hardTurn.task(turn)
+    return {
+        number = 1,
+        auto = false,
+        enabled = true,
+        id = "Aerobatics",
+        params = {
+            maneuversSequency = {
+                {
+                    name = "TURN",
+                    params = {
+                        RepeatQty = { order = 1, value = 1, min_v = 1, max_v = 10 },
+                        InitAltitude = { order = 2, value = turn.levelAltitude },
+                        InitSpeed = { order = 3, value = turn.speed * 3.6 },
+                        UseSmoke = { order = 4, value = 0 },
+                        StartImmediatly = { order = 5, value = 1 },
+                        Ny_req = { order = 6, value = hardTurn.G },
+                        ROLL = { order = 7, value = math.deg(math.acos(1 / hardTurn.G)) },
+                        SECTOR = { order = 8, value = turn.sector },
+                        SIDE = { order = 9, value = turn.right and 1 or 0 },
+                    },
+                },
+            },
+        },
+    }
+end
+
+-- One look at a turning jet. Returns "done", "failed" or "stopped" (by a
+-- missile) and why, or nil while the turn is going well.
+function hardTurn.look(turn, jet, unit, controller)
+    local now = timer.getTime()
+    local p, v = unit:getPoint(), unit:getVelocity()
+    local dt = now - turn.at
+    if dt > 0 then
+        local ax, ay, az = (v.x - turn.v.x) / dt, (v.y - turn.v.y) / dt + 9.81, (v.z - turn.v.z) / dt
+        turn.peakG = math.max(turn.peakG, math.sqrt(ax * ax + ay * ay + az * az) / 9.81)
+    end
+    local track = math.atan2(v.z, v.x)
+    local step = math.deg((track - turn.track + math.pi) % (2 * math.pi) - math.pi)
+    turn.turned = turn.turned + (turn.right and step or -step)
+    turn.track, turn.v, turn.at = track, v, now
+    turn.history[#turn.history + 1] = { at = now, turned = turn.turned }
+    local error = angleDiff(track, turn.cold)
+    turn.summary = string.format("%.1fs, turned %d deg, %d deg to go, peak %.1fG, height %+dft, %dkt",
+        now - turn.startedAt, math.floor(turn.turned + 0.5), math.floor(error + 0.5), turn.peakG,
+        (p.y - turn.startAltitude) / FEET,
+        math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) * 3600 / NM)
+    if error <= hardTurn.DONE_ANGLE then
+        return "done"
+    end
+    if hardTurn.missileUp(jet) then
+        return "stopped", "missile in flight at the jet"
+    end
+    if hasTaskText(controller) == "false" then
+        return "failed", "order dropped (hasTask=false)"
+    end
+    if turn.lowest - p.y > hardTurn.MAX_HEIGHT_LOSS then
+        return "failed", "losing too much height"
+    end
+    if now - turn.startedAt >= hardTurn.TIMEOUT + turn.settle - hardTurn.ROLL_IN then
+        return "failed", "taking too long"
+    end
+    -- Turned enough over the last PROGRESS_TIME seconds? Not asked until it has
+    -- had that long after levelling off and rolling in.
+    local before = nil
+    if now - turn.startedAt >= turn.settle + hardTurn.PROGRESS_TIME then
+        before = 0
+        for _, entry in ipairs(turn.history) do
+            if now - entry.at >= hardTurn.PROGRESS_TIME then
+                before = entry.turned
+            end
+        end
+    end
+    if before and turn.turned - before < hardTurn.PROGRESS_ANGLE then
+        return "failed", "not turning"
+    end
+    return nil
+end
+
+-- Looks at the turn every TICK until it is over. current() gives the jet's
+-- flight, jet record, unit and controller, or nil once the turn has been
+-- replaced by other orders; fallback(why) sends the normal route.
+function hardTurn.watch(turn, current, finished, fallback)
+    timer.scheduleFunction(function()
+        local ok, again = pcall(function()
+            local flight, jet, unit, controller = current()
+            if not flight then
+                return false
+            end
+            local result, why = hardTurn.look(turn, jet, unit, controller)
+            if not result then
+                return true
+            end
+            finished()
+            log("HARD TURN " .. string.upper(result) .. "|flight=" .. flight.name
+                .. " (" .. flight.flightType .. ")|unit=" .. unit:getName() .. "|reason="
+                .. (why and (why .. ", normal turn instead; ") or "") .. turn.summary)
+            if result == "failed" then
+                jet.hardTurnAfter = timer.getTime() + hardTurn.RETRY
+            end
+            if result ~= "done" then
+                fallback(why)
+            end
+            return false
+        end)
+        if not ok then
+            log("ERROR|hard turn: " .. tostring(again))
+            return nil
+        end
+        return again and timer.getTime() + hardTurn.TICK or nil
+    end, nil, timer.getTime() + hardTurn.TICK)
+end
+
 -- What the jet is up against, for the logs: the nearest enemy aircraft it
 -- sees (distance, height, clock position from its own track), whether a SAM
 -- missile is flying at it, and whether its controller still has a task.
@@ -1540,7 +1791,32 @@ local function threatContext(c)
         .. ", " .. diag.healthText(unit)
 end
 
-local function orderCold(c, event, site, why)
+-- Give one jet orders to fly cold on its current combined heading, with a hard
+-- turn onto it when possible.
+local orderCold
+
+-- Watches a leashed jet's hard turn; the normal cold route replaces it if it fails.
+function hardTurn.watchCold(c, turn, seq)
+    local flightName, unitName, jet = c.flight.name, c.unit:getName(), c.jet
+    local now = nil
+    hardTurn.watch(turn, function()
+        now = findJet(flightName, unitName, jet)
+        if not now or jet.orderSeq ~= seq or jet.hardTurn ~= turn then
+            return nil
+        end
+        if not isBuggingOut(jet) or jet.defending or jet.dcsInControl or onGround(now.unit) then
+            jet.hardTurn = nil
+            return nil
+        end
+        return now.flight, jet, now.unit, now.controller
+    end, function()
+        jet.hardTurn = nil
+    end, function(why)
+        orderCold(now, "REISSUE", jet.mainSite, "hard turn over (" .. why .. ")")
+    end)
+end
+
+orderCold = function(c, event, site, why)
     local flight, jet, unit = c.flight, c.jet, c.unit
     local now = timer.getTime()
     local p = unit:getPoint()
@@ -1550,6 +1826,7 @@ local function orderCold(c, event, site, why)
         planEgress(threats, p, v, awayHeading(threats, p, v), c.siteList)
     jet.waitingForLead = nil
     jet.defending = false
+    jet.hardTurn = nil
     -- Every order has a number: a delayed rebuild for an older one is dropped.
     jet.orderSeq = (jet.orderSeq or 0) + 1
     -- Break off any attack under way (see setEgressOptions).
@@ -1562,7 +1839,13 @@ local function orderCold(c, event, site, why)
         -- DCS has taken the jet over (sent home): track and log, send nothing.
         egressNote = egressNote .. " (route not sent: DCS in control)"
     else
-        c.controller:setTask(bugOutTask(p, v, x, z, floor))
+        local turn, turnNote = hardTurn.plan(jet, p, v, x, z)
+        egressNote = egressNote .. turnNote
+        c.controller:setTask(bugOutTask(p, v, x, z, floor, turn))
+        if turn then
+            jet.hardTurn = turn
+            hardTurn.watchCold(c, turn, jet.orderSeq)
+        end
     end
     jet.held = true
     jet.holding = false
@@ -1590,10 +1873,6 @@ local function orderCold(c, event, site, why)
         .. "|reason=" .. why .. ", " .. siteDescription(site, p)
         .. ", cold heading " .. headingDegrees(heading)
         .. " for " .. nm(horizontalDistance(p.x, p.z, x, z)) .. egressNote)
-end
-
-local function isBuggingOut(jet)
-    return jet.held and not jet.holding
 end
 
 -- A SAM threatens the jet (it is inside the keep-out line, or the SAM fired).
@@ -2078,6 +2357,9 @@ end
 -- only re-plans if that moves the cold heading more than REPLAN_ANGLE.
 checkEvasion = function(c, now)
     local jet, unit = c.jet, c.unit
+    if jet.hardTurn then
+        return false -- its path still sweeps round; watched by hardTurn.watch
+    end
     if now - jet.orderedAt < WATCHDOG_GRACE then
         return false -- the turn onto the last order may still be under way
     end
@@ -2124,6 +2406,10 @@ local function checkWatchdog(c, now)
     local jet, unit = c.jet, c.unit
     local site = jet.mainSite
     if not site or jet.dcsInControl then
+        return
+    end
+    if jet.hardTurn then
+        jet.samples = {} -- watched by hardTurn.watch
         return
     end
     -- A missile in flight at the jet: it is evading, so no orders now, and
@@ -2718,15 +3004,56 @@ function drag.orderDrag(flight, controller, lead, bandits)
     local x = p.x + math.cos(planned) * drag.LEG
     local z = p.z + math.sin(planned) * drag.LEG
     local altitude = math.max(p.y, highestGround(p.x, p.z, x, z) + EGRESS_CLEARANCE, floor or 0)
+    local jet = jetOf(flight, lead)
+    local turn, turnNote = hardTurn.plan(jet, p, v, x, z)
     controller:setTask(missionTask({
-        routePoint(p.x, p.z, altitude, drag.SPEED),
+        routePoint(p.x, p.z, turn and turn.levelAltitude or altitude, drag.SPEED, turn and { hardTurn.task(turn) }),
         routePoint(x, z, altitude, drag.SPEED),
     }))
+    flight.tactic.hardTurn = turn
+    if turn then
+        drag.watchTurn(flight, lead, jet, turn)
+    end
     controller:setOption(AI.Option.Air.id.ROE, ROE_WEAPON_HOLD)
     controller:setOption(REACTION_ON_THREAT, REACTION_EVADE_FIRE)
     controller:setOption(PROHIBIT_AA, true)
     controller:setOption(RADAR_USING, flight.radar)
-    return planned, altitude
+    return planned, altitude, turnNote
+end
+
+-- Watches the lead's hard turn onto a drag; a failed one is ordered again as a
+-- normal turn. Over once the drag or the lead changes, or the leash takes over.
+function drag.watchTurn(flight, lead, jet, turn)
+    local group = nil
+    hardTurn.watch(turn, function()
+        local tactic = flight.tactic
+        group = liveGroup(flight.name)
+        if not group or not tactic or tactic.hardTurn ~= turn or tactic.state ~= "DRAG"
+            or jet.held or jet.defending or jet.dcsInControl then
+            return nil
+        end
+        local leader = leadOf(group)
+        if not leader or leader:getName() ~= lead:getName() or onGround(leader) then
+            return nil
+        end
+        return flight, jet, leader, group:getController()
+    end, function()
+        flight.tactic.hardTurn = nil
+    end, function()
+        local bandits = drag.picture(flight, group, lead)
+        if #bandits > 0 then
+            drag.orderDrag(flight, group:getController(), lead, bandits)
+            return
+        end
+        -- Nobody in the picture to turn away from: keep the heading it had.
+        local p = lead:getPoint()
+        local x, z = p.x + math.cos(turn.cold) * drag.LEG, p.z + math.sin(turn.cold) * drag.LEG
+        local altitude = math.max(p.y, highestGround(p.x, p.z, x, z) + EGRESS_CLEARANCE)
+        group:getController():setTask(missionTask({
+            routePoint(p.x, p.z, altitude, drag.SPEED),
+            routePoint(x, z, altitude, drag.SPEED),
+        }))
+    end)
 end
 
 function drag.orderCommit(flight, controller, lead, b)
@@ -2758,11 +3085,11 @@ function drag.setState(flight, state, now)
 end
 
 function drag.startDrag(flight, controller, lead, bandits, now, why)
-    local heading, altitude = drag.orderDrag(flight, controller, lead, bandits)
+    local heading, altitude, turnNote = drag.orderDrag(flight, controller, lead, bandits)
     drag.setState(flight, "DRAG", now)
     flight.tactic.lastSeen = now
     drag.log("DRAG START", flight, lead, why .. " " .. drag.banditText(bandits[1])
-        .. ", dragging " .. headingDegrees(heading) .. " at " .. ft(altitude))
+        .. ", dragging " .. headingDegrees(heading) .. " at " .. ft(altitude) .. turnNote)
 end
 
 function drag.startCommit(flight, controller, lead, b, now)
@@ -3687,6 +4014,7 @@ samLeash._test = {
     sites = function() return sites end,
     flights = function() return flights end,
     drag = drag,
+    hardTurn = hardTurn,
     onUnitGone = onUnitGone,
     escapePoint = escapePoint,
     worstThreat = worstThreat,

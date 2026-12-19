@@ -178,6 +178,7 @@ def _world(
     flight_type: str = "BARCAP",
     package_strikers: tuple[str, ...] = (),
     striker_targets: tuple[str, ...] | None = None,
+    hard_turns: bool = True,
 ) -> Any:
     """sites: (name, x in NM, threat range in NM, missile ceiling in metres),
     optionally followed by z in NM and shot-only (True for an SA-5-type site).
@@ -188,6 +189,8 @@ def _world(
     flight_type "Escort" makes CAP 1 a depth-limited escort whose package
     strikers are package_strikers.
     striker_targets: names of the sites the strikers attack (default: all).
+    hard_turns: False for tests of the normal turn (the fake jets only move when
+    told to, so a hard turn would be seen as not happening).
     """
     if striker_targets is None:
         striker_targets = tuple(site[0] for site in sites)
@@ -252,6 +255,7 @@ def _world(
                 p = {{ x = {x_nm * NM}, y = 3000, z = 0 }} }}) }})
         """)
     lua.execute(SCRIPT.read_text())
+    lua.execute(f"samLeash._test.hardTurn.ENABLED = {str(hard_turns).lower()}")
     lua.execute("samLeash._test.init()")
     return lua
 
@@ -537,7 +541,8 @@ def test_cold_route_engage_task_when_switched_on() -> None:
     _place(lua, 11)
     _tick(lua, 10)
     first = _route_points(lua)[0]
-    engage = first.task.params.tasks[1]
+    assert first.task.params.tasks[1].id == "Aerobatics"
+    engage = first.task.params.tasks[2]
     assert engage.id == "EngageTargets"
     assert engage.params.maxDist == pytest.approx(3 * NM)
 
@@ -994,7 +999,7 @@ def test_shot_moving_the_heading_over_30_degrees_replans() -> None:
 
 
 def test_no_release_until_actually_pointing_cold() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11)
     _tick(lua, 10)
     _place(lua, 24, vx=-300)  # clear of the ring but still flying hot
@@ -1346,7 +1351,7 @@ def test_egress_clears_high_ground_along_the_leg() -> None:
 
 
 def test_reversal_turns_the_short_way() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11, vx=-300, vz=50)  # heading 170: the short way to 000 is left
     _tick(lua, 10)
     points = _route_points(lua)
@@ -1413,7 +1418,7 @@ def test_route_set_radar_use_is_restored() -> None:
 
 
 def test_short_way_turn_dives_only_to_5000ft() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11, alt=5500, vx=-300, vz=50)  # about 18,000 ft
     _tick(lua, 10)
     points = _route_points(lua)
@@ -1423,7 +1428,7 @@ def test_short_way_turn_dives_only_to_5000ft() -> None:
 
 
 def test_short_way_turn_below_5000ft_does_not_climb() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11, alt=1200, vx=-300, vz=50)  # about 3,900 ft
     _tick(lua, 10)
     points = _route_points(lua)
@@ -1598,7 +1603,7 @@ def _close_in(lua: Any, start: float, first_tick: int, checks: int) -> float:
 
 
 def test_watchdog_reissues_when_closing_and_not_turning() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11)
     _tick(lua, 10)
     _close_in(lua, 11, 15, 3)
@@ -1623,7 +1628,7 @@ def test_watchdog_acts_on_another_sam_than_the_first() -> None:
     # Sent away from the SA-6, then flies sideways: further from the SA-6 at
     # every check, but ever closer to the SA-2.
     sa2 = ("SA-2", -12.0, 20.0, 25000.0, 15.0)
-    lua = _world([SA6, sa2])
+    lua = _world([SA6, sa2], hard_turns=False)
     _place(lua, 8)
     _tick(lua, 10)
     assert any("BUGOUT|" in l and "site=SA-6" in l for l in _logs(lua))
@@ -1637,7 +1642,7 @@ def test_watchdog_acts_on_another_sam_than_the_first() -> None:
 
 
 def test_watchdog_quiet_when_off_heading_but_closing_on_nothing() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 8)
     _tick(lua, 10)
     for i in range(6):
@@ -1660,7 +1665,7 @@ def test_watchdog_leaves_a_slow_turn_alone() -> None:
 
 
 def test_watchdog_second_time_clears_the_task_then_cools_down() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11)
     _tick(lua, 10)
     x = _close_in(lua, 11, 15, 4)  # stage 1 at t=30
@@ -1681,7 +1686,7 @@ def test_watchdog_second_time_clears_the_task_then_cools_down() -> None:
 
 
 def test_watchdog_stage_resets_once_pointing_cold() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11)
     _tick(lua, 10)
     _close_in(lua, 11, 15, 4)
@@ -1825,7 +1830,7 @@ def test_cap_still_gets_the_striker_exemption() -> None:
 
 
 def test_reissue_logs_time_since_latest_order_and_threats() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11)
     _tick(lua, 10)  # BUGOUT at t=10
     _bandit(lua, 12.5)  # 2.5 NM behind... ahead of a jet flying south? behind
@@ -1857,7 +1862,7 @@ def _to_stage_two(lua: Any) -> float:
 
 
 def test_stage_two_clears_then_rebuilds_then_verifies() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _to_stage_two(lua)
     assert _group_tasks(lua)[-1] == "reset"  # nothing given in the same instant
     _advance(lua, 50.5)
@@ -1873,7 +1878,7 @@ def test_stage_two_clears_then_rebuilds_then_verifies() -> None:
 
 
 def test_stage_two_task_lost_after_rebuild_is_an_error_and_reapplied() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _to_stage_two(lua)
     _advance(lua, 51)
     count = len(_group_tasks(lua))
@@ -1887,7 +1892,7 @@ def test_stage_two_task_lost_after_rebuild_is_an_error_and_reapplied() -> None:
 
 
 def test_stage_two_rebuild_skipped_after_a_newer_order() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _to_stage_two(lua)
     lua.execute('samLeash._test.orderCold("CAP 1", "CAP 1-1", "RESUME", "newer order")')
     count = len(_group_tasks(lua))
@@ -1899,7 +1904,7 @@ def test_stage_two_rebuild_skipped_after_a_newer_order() -> None:
 
 
 def test_stage_two_rebuild_skipped_after_release() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _to_stage_two(lua)
     lua.execute('samLeash._test.release("CAP 1", "CAP 1-1", "test")')
     count = len(_group_tasks(lua))
@@ -1909,7 +1914,7 @@ def test_stage_two_rebuild_skipped_after_release() -> None:
 
 
 def test_stage_two_rebuild_skipped_when_the_jet_died() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _to_stage_two(lua)
     lua.execute('units["CAP 1-1"].alive = false')
     count = len(_group_tasks(lua))
@@ -2181,7 +2186,7 @@ def test_carry_on_check_dropped_after_newer_orders() -> None:
 
 
 def test_leashed_lead_that_lands_is_let_go_without_a_route() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _to_stage_two(lua)  # task cleared at t=50, rebuild due at 51
     count = len(_group_tasks(lua))
     lua.execute('units["CAP 1-1"].airborne = false')
@@ -2225,7 +2230,7 @@ def _dcs_in_control(lua: Any) -> None:
 
 
 def test_jet_rejecting_its_route_twice_is_left_to_dcs() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _dcs_in_control(lua)
     line = next(l for l in _logs(lua) if "DCS IN CONTROL|flight=CAP 1" in l)
     assert "rejected twice" in line and "fuel 50%" in line
@@ -2239,7 +2244,7 @@ def test_jet_rejecting_its_route_twice_is_left_to_dcs() -> None:
 
 
 def test_dcs_in_control_threat_is_logged_but_no_route_sent() -> None:
-    lua = _world([SA6, HAWK_EAST])
+    lua = _world([SA6, HAWK_EAST], hard_turns=False)
     _dcs_in_control(lua)
     count = len(_group_tasks(lua))
     lua.execute('samLeash._test.orderCold("CAP 1", "CAP 1-1", "RESUME", "test")')
@@ -2249,7 +2254,7 @@ def test_dcs_in_control_threat_is_logged_but_no_route_sent() -> None:
 
 
 def test_dcs_in_control_release_sends_no_route() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _dcs_in_control(lua)
     count = len(_group_tasks(lua))
     lua.execute('samLeash._test.release("CAP 1", "CAP 1-1", "test")')
@@ -2259,7 +2264,7 @@ def test_dcs_in_control_release_sends_no_route() -> None:
 
 
 def test_dcs_returning_control_ends_the_hands_off() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _dcs_in_control(lua)
     lua.execute('groups["CAP 1"].controller.lost = false')
     _tick(lua, 60)
@@ -2270,7 +2275,7 @@ def test_dcs_returning_control_ends_the_hands_off() -> None:
 
 
 def test_fuel_unreadable_is_shown_as_unknown() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     lua.execute('units["CAP 1-1"].fuel = "error"')
     _dcs_in_control(lua)
     line = next(l for l in _logs(lua) if "DCS IN CONTROL|" in l)
@@ -2304,7 +2309,7 @@ def test_hit_on_another_aircraft_is_not_logged() -> None:
 
 
 def test_abort_event_is_logged_and_shown_on_hand_off() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _to_stage_two(lua)
     _event(lua, "S_EVENT_AI_ABORT_MISSION", "initiator", "CAP 1-1")
     assert any("AI ABORT|flight=CAP 1" in l for l in _logs(lua))
@@ -2371,7 +2376,7 @@ def test_health_unreadable_is_shown_as_unknown() -> None:
 
 
 def test_watchdog_pauses_while_a_sam_missile_is_inbound() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11)
     _tick(lua, 10)
     _fire(lua, "SA-6 launcher", "CAP 1-1")
@@ -2385,7 +2390,7 @@ def test_watchdog_pauses_while_a_sam_missile_is_inbound() -> None:
 
 
 def test_watchdog_pauses_while_an_air_missile_is_inbound() -> None:
-    lua = _world([SA6])
+    lua = _world([SA6], hard_turns=False)
     _place(lua, 11)
     _tick(lua, 10)
     _bandit(lua, 17.5)
@@ -2912,3 +2917,399 @@ def test_escort_wingman_is_still_checked_while_its_lead_turns_away() -> None:
     lua.execute('units["CAP 1-2"].p.x = ' + str(10 * NM))
     _tick(lua, 15)
     assert len(_unit_tasks(lua, "CAP 1-2")) == 1
+
+
+# Hard turns onto the cold heading -------------------------------------------
+
+
+def _hard_turn(lua: Any, unit: str | None = None) -> dict[str, float] | None:
+    """The hard turn at the start of the latest route (the group's, or a unit's
+    own): its settings by name, or None if that route has none."""
+    task = _unit_tasks(lua, unit)[-1] if unit else lua.eval('lastTask("CAP 1")')
+    first = task.params.route.points[1].task.params.tasks[1]
+    if first is None or first.id != "Aerobatics":
+        return None
+    manoeuvre = first.params.maneuversSequency[1]
+    assert manoeuvre.name == "TURN"
+    return {name: p.value for name, p in manoeuvre.params.items()}
+
+
+def _fly_turn(
+    lua: Any,
+    start: float,
+    heading: float,
+    rate: float,
+    seconds: float,
+    sink: float = 0,
+    unit: str = "CAP 1-1",
+) -> None:
+    """Turns the jet on the spot (rate in degrees a second, right is positive)
+    from start, in half-second steps, without any 5-second checks."""
+    for i in range(1, int(seconds * 2) + 1):
+        h = math.radians(heading + rate * i / 2)
+        lua.execute(
+            f'units["{unit}"].v = {{ x = {300 * math.cos(h)}, y = {-sink}, z = {300 * math.sin(h)} }}; '
+            f'units["{unit}"].p.y = units["{unit}"].p.y - {sink / 2}'
+        )
+        _advance(lua, start + i / 2)
+
+
+def _hard_logs(lua: Any, event: str) -> list[str]:
+    return [l for l in _logs(lua) if f"|HARD TURN {event}|" in l]
+
+
+def test_hard_turn_starts_the_cold_route() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)  # heading 170, cold is 000: left is shorter
+    _tick(lua, 10)
+    turn = _hard_turn(lua)
+    assert turn is not None
+    assert turn["SIDE"] == 0
+    assert turn["SECTOR"] == 171
+    assert turn["Ny_req"] == 5
+    assert turn["ROLL"] == pytest.approx(78.5, abs=0.1)
+    assert turn["UseSmoke"] == 0
+    assert turn["StartImmediatly"] == 1
+    assert turn["RepeatQty"] == 1
+    points = _route_points(lua)
+    assert len(points) == 2  # no turn point: straight on to the escape point
+    assert points[0].alt == pytest.approx(6000)  # level while turning
+    assert points[1].alt == pytest.approx(2000 * FT)
+    assert points[1].x > 11 * NM
+    assert any("|BUGOUT|" in l and "hard turn left 171 deg" in l for l in _logs(lua))
+
+
+def test_hard_turn_goes_right_when_that_is_shorter() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-150, vz=-260)  # heading 240
+    _tick(lua, 10)
+    turn = _hard_turn(lua)
+    assert turn is not None
+    assert (turn["SIDE"], turn["SECTOR"]) == (1, 120)
+
+
+def test_hard_turn_done_sends_no_further_orders() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170.5, -10, 17)
+    done = _hard_logs(lua, "DONE")
+    assert len(done) == 1
+    assert "15.5s" in done[0] and "peak 5." in done[0]
+    assert _task_count(lua) == 1  # the route goes on by itself
+    assert _reissues(lua) == []
+    assert _jet(lua, "CAP 1-1").hardTurn is None
+
+
+def test_watchdog_waits_for_a_hard_turn_then_works_again() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    for at in (10, 15, 20):  # closing on the SAM on paper, but turning
+        _fly_turn(lua, at, 170.5 - 5 * (at - 10), -5, 5)
+        lua.execute("samLeash._test.tick()")
+    assert _reissues(lua) == []
+    assert _jet(lua, "CAP 1-1").hardTurn is not None
+    _fly_turn(lua, 25, 95.5, -10, 10)
+    assert len(_hard_logs(lua, "DONE")) == 1
+    _close_in(lua, 11, 40, 4)  # turns back in afterwards: told again
+    assert any("not following cold order" in l for l in _reissues(lua))
+
+
+def test_small_turn_is_a_normal_turn() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=200, vz=220)  # heading 048
+    _tick(lua, 10)
+    assert _hard_turn(lua) is None
+    assert not any("normal turn" in l for l in _logs(lua))
+
+
+@pytest.mark.parametrize(
+    "alt,vx,why",
+    [(6000, -150, "too slow"), (800, -300, "too low")],
+)
+def test_too_slow_or_too_low_is_a_normal_turn(alt: float, vx: float, why: str) -> None:
+    lua = _world([SA6])
+    _place(lua, 11, alt=alt, vx=vx)
+    _tick(lua, 10)
+    assert _hard_turn(lua) is None
+    assert any("|BUGOUT|" in l and why in l for l in _logs(lua))
+
+
+def test_high_ground_ahead_is_a_normal_turn() -> None:
+    lua = _world([SA6])
+    lua.execute("land.getHeight = function() return 5500 end")
+    _place(lua, 11)
+    _tick(lua, 10)
+    assert _hard_turn(lua) is None
+
+
+def test_shot_at_jet_gets_a_normal_turn() -> None:
+    lua = _world([SA6])
+    _place(lua, 19.8, vx=-200)
+    lua.execute("now = 10")
+    _fire(lua, "SA-6 launcher", "CAP 1-1")
+    assert _task_count(lua) == 1
+    assert _hard_turn(lua) is None
+    assert any("missile in flight" in l for l in _logs(lua))
+
+
+def test_missile_during_a_hard_turn_stops_it() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170.5, -10, 3)
+    _fire(lua, "SA-6 launcher", "CAP 1-1")
+    _fly_turn(lua, 13, 140.5, 0, 1)
+    assert len(_hard_logs(lua, "STOPPED")) == 1
+    assert _hard_turn(lua) is None  # the normal route, for DCS to evade from
+    assert _task_count(lua) == 2
+    assert _jet(lua, "CAP 1-1").hardTurnAfter is None  # nothing wrong with the turn
+
+
+def test_hard_turn_that_does_not_happen_falls_back() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170.5, 0, 7.5)
+    assert _hard_logs(lua, "FAILED") == []  # still rolling in, for all we know
+    _fly_turn(lua, 17.5, 170.5, 0, 1)
+    failed = _hard_logs(lua, "FAILED")
+    assert len(failed) == 1 and "not turning" in failed[0]
+    assert _task_count(lua) == 2
+    assert _hard_turn(lua) is None
+    assert len(_route_points(lua)) == 3  # the normal route, turn point included
+    _fly_turn(lua, 18.5, 170.5, 0, 10)
+    assert _task_count(lua) == 2  # and nobody is watching the old turn
+
+
+def test_hard_turn_the_wrong_way_falls_back() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170.5, 10, 9)
+    assert "not turning" in _hard_logs(lua, "FAILED")[0]
+
+
+def test_hard_turn_that_stops_half_way_falls_back() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170.5, -10, 7)
+    _fly_turn(lua, 17, 100.5, 0, 6)
+    assert "not turning" in _hard_logs(lua, "FAILED")[0]
+
+
+def test_hard_turn_losing_height_falls_back() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170.5, -10, 6, sink=150)
+    assert "losing too much height" in _hard_logs(lua, "FAILED")[0]
+
+
+def test_hard_turn_taking_too_long_falls_back() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170.5, -4, 36)
+    assert "taking too long" in _hard_logs(lua, "FAILED")[0]
+
+
+def test_dropped_hard_turn_falls_back() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    lua.execute('groups["CAP 1"].controller.lost = true')
+    _fly_turn(lua, 10, 170.5, -10, 1)
+    assert "order dropped" in _hard_logs(lua, "FAILED")[0]
+
+
+def test_no_hard_turn_for_a_minute_after_one_failed() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170.5, 0, 8.5)
+    lua.execute('now = 60; samLeash._test.orderCold("CAP 1", "CAP 1-1", "T", "test")')
+    assert _hard_turn(lua) is None
+    lua.execute('now = 80; samLeash._test.orderCold("CAP 1", "CAP 1-1", "T", "test")')
+    assert _hard_turn(lua) is not None
+
+
+def test_new_sam_during_a_hard_turn_works_out_the_rest_again() -> None:
+    east = ("Hawk", 11.0, 13.0, 15000.0, 18.0)
+    lua = _world([SA6, east])
+    _place(lua, 11, vx=-300, vz=-50)  # heading 190
+    _tick(lua, 10)
+    first = _hard_turn(lua)
+    assert first is not None
+    _fly_turn(lua, 10, 190.5, 10, 2)
+    _place(lua, 11, vx=-260, vz=-150, z_nm=7)  # 11 NM from the Hawk, inside its line
+    _tick(lua, 12)
+    second = _hard_turn(lua)
+    assert second is not None
+    assert _task_count(lua) == 2
+    assert second["SIDE"] == 1 and second["SECTOR"] < first["SECTOR"]
+    _fly_turn(lua, 12, 210, 10, 14)
+    assert len(_hard_logs(lua, "DONE")) == 1  # only the new turn is watched
+
+
+def test_wingman_hard_turn_is_its_own() -> None:
+    lua = _world([SA6])
+    _place(lua, 40, vx=0)
+    _add_wingman(lua, 11)
+    _place(lua, 11, vx=-300, vz=50, unit="CAP 1-2")
+    _tick(lua, 10)
+    assert _task_count(lua) == 0  # the lead is untouched
+    turn = _hard_turn(lua, "CAP 1-2")
+    assert turn is not None and turn["SIDE"] == 0
+    _fly_turn(lua, 10, 170.5, 0, 9, unit="CAP 1-2")
+    assert "unit=CAP 1-2" in _hard_logs(lua, "FAILED")[0]
+    assert _task_count(lua) == 0
+    assert _hard_turn(lua, "CAP 1-2") is None
+
+
+def test_release_ends_the_watch_on_a_hard_turn() -> None:
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    lua.execute('samLeash._test.release("CAP 1", "CAP 1-1", "test")')
+    count = _task_count(lua)
+    _fly_turn(lua, 10, 170.5, 0, 10)
+    assert _task_count(lua) == count
+    assert not any("|HARD TURN" in l for l in _logs(lua))
+
+
+def test_lead_killed_during_a_hard_turn_ends_the_watch() -> None:
+    lua = _world([SA6])
+    _add_wingman(lua, 40)
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    count = _task_count(lua)
+    lua.execute(
+        'units["CAP 1-1"].alive = false; table.remove(groups["CAP 1"].units, 1)'
+    )
+    _fly_turn(lua, 10, 170.5, 0, 10)
+    assert _task_count(lua) == count
+    assert not any("|HARD TURN" in l or "ERROR" in l for l in _logs(lua))
+
+
+def test_hard_turn_switched_off_is_the_normal_turn() -> None:
+    lua = _world([SA6], hard_turns=False)
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    assert _hard_turn(lua) is None
+    assert len(_route_points(lua)) == 3
+    assert not any("turn (" in l or "HARD TURN" in l for l in _logs(lua))
+
+
+def test_drag_uses_a_hard_turn_and_falls_back() -> None:
+    lua = _drag_world()
+    _mig(lua, 14)
+    _tick(lua, 10)
+    turn = _hard_turn(lua)
+    assert turn is not None and turn["SECTOR"] == 180
+    assert _route_points(lua)[0].alt == pytest.approx(6000)
+    assert any("|DRAG START|" in l and "hard turn" in l for l in _logs(lua))
+    _fly_turn(lua, 10, 180, 0, 9)
+    assert "not turning" in _hard_logs(lua, "FAILED")[0]
+    assert _tactic(lua) == "DRAG"
+    assert _hard_turn(lua) is None
+    assert _task_count(lua) == 2
+
+
+def test_leash_taking_over_a_drag_ends_the_drags_hard_turn() -> None:
+    lua = _drag_world()
+    _mig(lua, 14)
+    _tick(lua, 10)
+    _place(lua, 11, vx=-300, vz=50)
+    lua.execute("samLeash._test.tick()")  # the leash orders its own hard turn
+    assert _task_count(lua) == 2
+    _fly_turn(lua, 10, 170.5, -10, 17)
+    assert len(_hard_logs(lua, "DONE")) == 1
+    assert _task_count(lua) == 2
+
+
+def _dive(lua: Any, speed: float, angle: float, alt: float) -> None:
+    """CAP 1-1 at 11 NM heading 170 at the SA-6, diving (or climbing, angle > 0)."""
+    a, h = math.radians(angle), math.radians(170)
+    flat = speed * math.cos(a)
+    _place(lua, 11, alt=alt)
+    lua.execute(
+        f'units["CAP 1-1"].v = {{ x = {flat * math.cos(h)}, '
+        f"y = {speed * math.sin(a)}, z = {flat * math.sin(h)} }}"
+    )
+
+
+@pytest.mark.parametrize("angle,word", [(-13, "dive"), (-40, "dive"), (11, "climb")])
+def test_hard_turn_from_a_dive_or_climb(angle: float, word: str) -> None:
+    lua = _world([SA6])
+    _dive(lua, 260, angle, 6500)
+    _tick(lua, 10)
+    turn = _hard_turn(lua)
+    assert turn is not None and turn["SECTOR"] == 170
+    # Ordered where the jet can be level, not back where it came from.
+    if angle < 0:
+        assert 6500 - 1000 < turn["InitAltitude"] < 6500 - 100
+    else:
+        assert 6500 + 50 < turn["InitAltitude"] < 6500 + 200
+    assert _route_points(lua)[0].alt == pytest.approx(turn["InitAltitude"])
+    assert any(f"from a {abs(angle)} deg {word}" in l for l in _logs(lua))
+
+
+def test_dive_that_levels_off_too_low_is_a_normal_turn() -> None:
+    lua = _world([SA6])
+    _dive(lua, 260, 0, 1500)
+    _tick(lua, 10)
+    assert _hard_turn(lua) is not None  # level at 4,900 ft: high enough
+    lua = _world([SA6])
+    _dive(lua, 260, -40, 1500)
+    _tick(lua, 10)
+    assert _hard_turn(lua) is None
+    assert any("too low" in l for l in _logs(lua))
+
+
+def test_steep_dive_is_given_time_to_level_off_and_turn() -> None:
+    """An F-14 at 730 kt in a 58 degree dive (flown 2026-12-19) lost 5,700 ft
+    and needed 8 s to level off; it was called off after 2 s."""
+    lua = _world([SA6])
+    _dive(lua, 376, -58, 5500)
+    _tick(lua, 10)
+    assert _hard_turn(lua) is not None
+    _fly_turn(lua, 10, 170, 0, 8, sink=215)  # 5,600 ft, no turn yet
+    _fly_turn(lua, 18, 170, 0, 2)  # rolling in
+    _fly_turn(lua, 20, 170, -8, 20)
+    assert _hard_logs(lua, "FAILED") == []
+    assert len(_hard_logs(lua, "DONE")) == 1
+    assert _task_count(lua) == 1
+
+
+def test_dive_that_never_levels_off_falls_back() -> None:
+    lua = _world([SA6])
+    _dive(lua, 260, -20, 6500)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170, 0, 12, sink=100)
+    assert "losing too much height" in _hard_logs(lua, "FAILED")[0]
+
+
+def test_jet_already_turning_the_other_way_is_given_time() -> None:
+    """Two jets flown 2026-12-19 were still rolling out of the opposite turn
+    when they were called off after 5 s."""
+    lua = _world([SA6])
+    _place(lua, 11, vx=-300, vz=50)
+    _tick(lua, 10)
+    _fly_turn(lua, 10, 170.5, 5, 2.5)
+    _fly_turn(lua, 12.5, 183, -5, 3)
+    _fly_turn(lua, 15.5, 168, -9, 18)
+    assert _hard_logs(lua, "FAILED") == []
+    assert len(_hard_logs(lua, "DONE")) == 1
+
+
+def test_drag_from_a_dive_turns_at_the_level_off_height() -> None:
+    lua = _drag_world()
+    lua.execute('units["CAP 1-1"].v = { x = -250, y = -70, z = 0 }')
+    _mig(lua, 14)
+    _tick(lua, 10)
+    turn = _hard_turn(lua)
+    assert turn is not None and turn["InitAltitude"] < 5900
+    assert _route_points(lua)[0].alt == pytest.approx(turn["InitAltitude"])
