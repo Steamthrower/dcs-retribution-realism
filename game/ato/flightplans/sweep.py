@@ -6,6 +6,7 @@ from typing import Iterator, TYPE_CHECKING, Type
 
 from dcs import Point
 
+from game.samleash import sam_leash_enabled, sweep_end_point, sweep_stop_rings
 from game.utils import Heading
 from .ibuilder import IBuilder
 from .loiter import LoiterFlightPlan, LoiterLayout
@@ -97,17 +98,26 @@ class Builder(IBuilder[SweepFlightPlan, SweepLayout]):
     def layout(self) -> SweepLayout:
         assert self.package.waypoints is not None
         target = self.package.target.position
-        heading = Heading.from_degrees(
-            self.package.waypoints.join.heading_between_point(target)
-        )
-        start_pos = target.point_from_heading(
-            heading.degrees, -self.doctrine.sweep_distance.meters
-        )
+        if sam_leash_enabled(self.coalition.game.settings):
+            # Sweep from the IP towards the target, stopping short of the
+            # first medium or long-range SAM in the way.
+            start_pos = self.package.waypoints.ingress
+            end_pos = sweep_end_point(
+                start_pos, target, sweep_stop_rings(self.coalition)
+            )
+        else:
+            heading = Heading.from_degrees(
+                self.package.waypoints.join.heading_between_point(target)
+            )
+            start_pos = target.point_from_heading(
+                heading.degrees, -self.doctrine.sweep_distance.meters
+            )
+            end_pos = target
 
         builder = WaypointBuilder(self.flight)
         altitude = builder.get_patrol_altitude
 
-        start, end = builder.sweep(start_pos, target, altitude)
+        start, end = builder.sweep(start_pos, end_pos, altitude)
 
         hold = builder.hold(self._hold_point())
 

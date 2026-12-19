@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+
+import pytest
 from unittest.mock import MagicMock
 
 from dcs import Mission, Point
@@ -12,11 +14,18 @@ from dcs.task import ControlledTask, EscortTaskAction, OptROE, OrbitAction
 from dcs.terrain import Terrain
 
 from game.ato import FlightType
+from game.ato.flightplans import capbuilder
 from game.missiongenerator.luagenerator import LuaData, LuaGenerator
 from game.missiongenerator.missiondata import MissionData
 from game.missiongenerator.aircraft.waypoints.barriercap import BarrierCapAction
 from game.missiongenerator.aircraft.waypoints.racetrack import cap_engage_tasks
-from game.missiongenerator.samleashdata import LEASHED_FLIGHT_TYPES, leash_flight_info
+from game.missiongenerator.aircraft.waypoints.sweepingress import sweep_roe
+from game.missiongenerator.samleashdata import (
+    DEPTH_LIMITED_FLIGHT_TYPES,
+    LEASHED_FLIGHT_TYPES,
+    leash_flight_info,
+    target_group_names,
+)
 from game.plugins import LuaPluginManager
 from game.samleash import (
     LeashRing,
@@ -25,9 +34,13 @@ from game.samleash import (
     is_leash_site,
     is_shot_only_site,
     leash_range,
+    pull_back_racetrack,
     ring_for,
+    sweep_end_point,
+    sweep_stop_ring_for,
     threat_aware_engage_range,
 )
+from game.theater import TheaterGroundObject
 from game.theater.player import Player
 from game.utils import nautical_miles
 
@@ -239,6 +252,12 @@ def test_flight_list_exported() -> None:
     mission = Mission()
     group = _cap_group(mission, True)
 
+    sam_site = MagicMock(spec=TheaterGroundObject)
+    sam_site.groups = [
+        SimpleNamespace(group_name="0055 | SAM"),
+        SimpleNamespace(group_name="0056 | PD"),
+    ]
+
     def flight(flight_type: FlightType, name: str, clients: list[Any]) -> Any:
         return SimpleNamespace(
             flight_type=flight_type,
@@ -246,6 +265,7 @@ def test_flight_list_exported() -> None:
             aircraft_type=SimpleNamespace(helicopter=False),
             group_name=name,
             friendly=Player.BLUE,
+            package=SimpleNamespace(target=sam_site),
         )
 
     mission_data = MissionData()
@@ -271,6 +291,12 @@ def test_flight_list_exported() -> None:
     assert "SamLeashStrikers" in text
     assert text.count("groupName = ") == 1
     assert text.count(f'groupName = "{group.name}"') == 1
+    assert 'targetGroups = {"0055 | SAM", "0056 | PD"}' in text
+
+
+def test_only_ground_objects_give_target_groups() -> None:
+    # A front line (CAS) or airfield (OCA) is not a SAM site.
+    assert target_group_names(cast(Any, SimpleNamespace())) == []
 
 
 # Plugin -------------------------------------------------------------------
@@ -287,27 +313,40 @@ def test_plugin_listed_after_base_and_on_by_default() -> None:
     assert [w.filename for w in plugin.definition.work_orders] == ["sam_leash.lua"]
 
 
-def test_escort_flights_are_not_leashed() -> None:
-    """Escorts stay with their package, SAM cover included."""
+def test_escorts_are_depth_limited_with_their_package_strikers() -> None:
+    """Escorts are not leashed, only kept within reach of their own strikers."""
     mission = Mission()
     group = _cap_group(mission, True)
-    escort = SimpleNamespace(
-        flight_type=FlightType.ESCORT,
-        client_units=[],
-        aircraft_type=SimpleNamespace(helicopter=False),
-        group_name=str(group.name),
-        friendly=Player.RED,
-        package=SimpleNamespace(primary_flight=SimpleNamespace(group_id=77)),
-    )
+    package = SimpleNamespace(primary_flight=SimpleNamespace(group_id=77), target=None)
+    other_package = SimpleNamespace(primary_flight=None, target=None)
+
+    def flight(flight_type: FlightType, name: str, pkg: Any, players: list[Any]) -> Any:
+        return SimpleNamespace(
+            flight_type=flight_type,
+            client_units=players,
+            aircraft_type=SimpleNamespace(helicopter=False),
+            group_name=name,
+            friendly=Player.RED,
+            package=pkg,
+        )
+
     mission_data = MissionData()
-    mission_data.flights = [cast(Any, escort)]
+    mission_data.flights = [
+        flight(FlightType.ESCORT, str(group.name), package, []),
+        flight(FlightType.ANTISHIP, "Anti-ship 1", package, [object()]),  # player
+        flight(FlightType.SEAD_ESCORT, "SEAD escort 1", package, []),
+        flight(FlightType.TARCAP, "TARCAP 1", package, []),
+        flight(FlightType.STRIKE, "Other strike", other_package, []),
+    ]
     generator = LuaGenerator(cast(Any, None), mission, mission_data)
     lua = LuaData("dcsRetribution")
     generator.generate_sam_leash_data(lua)
     text = lua.create_operations_lua()
     assert FlightType.ESCORT not in LEASHED_FLIGHT_TYPES
-    assert "dcsGroupName" not in text
-    assert "escortedGroupId" not in text
+    assert FlightType.ESCORT in DEPTH_LIMITED_FLIGHT_TYPES
+    assert 'flightType = "Escort"' in text
+    assert 'escortedGroupId = "77"' in text
+    assert 'packageStrikers = {"Anti-ship 1", "SEAD escort 1"}' in text
 
 
 def _engage_ids(task: Any) -> tuple[int, list[str]]:
@@ -332,3 +371,111 @@ def test_cap_has_one_engage_task_at_full_range() -> None:
     tasks = cap_engage_tasks(nautical_miles(35), nautical_miles(35))
     assert len(tasks) == 1
     assert _engage_ids(tasks[0])[0] == int(nautical_miles(35).meters)
+
+
+# Sweep legs ---------------------------------------------------------------
+
+
+def stop_ring_at(x_nm: float, threat_nm: float, y_nm: float = 0.0) -> Any:
+    return sweep_stop_ring_for(point(x_nm, y_nm), nautical_miles(threat_nm))
+
+
+def test_sweep_stop_rings_skip_shorads_and_the_sa5() -> None:
+    assert stop_ring_at(0, 5.4) is None  # SA-8
+    assert stop_ring_at(0, 8) is None
+    assert stop_ring_at(0, 138) is None  # SA-5: shot only
+    ring = stop_ring_at(0, 13.5)  # SA-6
+    assert ring is not None
+    assert ring.radius.nautical_miles == pytest.approx(20.5)
+
+
+def test_sweep_reaches_the_target_with_no_sam_in_the_way() -> None:
+    end = sweep_end_point(point(0), point(40), [])
+    assert end.x == pytest.approx(40 * NM)
+
+
+def test_sweep_stops_7nm_outside_the_wez() -> None:
+    # SA-6 (WEZ 13.5 NM) at the target, 40 NM from the IP.
+    end = sweep_end_point(point(0), point(40), [stop_ring_at(40, 13.5)])
+    assert (40 * NM - end.x) / NM == pytest.approx(20.5, abs=0.3)
+    assert (40 * NM - end.x) / NM >= 20.5
+
+
+def test_sweep_ignores_a_sam_off_to_the_side() -> None:
+    end = sweep_end_point(point(0), point(40), [stop_ring_at(20, 13.5, y_nm=30)])
+    assert end.x == pytest.approx(40 * NM)
+
+
+def test_sweep_starting_inside_a_ring_stays_at_its_start() -> None:
+    end = sweep_end_point(point(0), point(40), [stop_ring_at(5, 13.5)])
+    assert end.x == pytest.approx(0)
+
+
+def test_sweeps_fly_only_designated_with_the_leash_on() -> None:
+    assert sweep_roe(True) == 2
+    assert sweep_roe(False) == 1
+
+
+# TARCAP placement ---------------------------------------------------------
+
+
+def test_racetrack_clear_of_sams_is_not_moved() -> None:
+    start, end = point(0), point(12)
+    assert pull_back_racetrack(start, end, []) == (start, end)
+    moved = pull_back_racetrack(start, end, [stop_ring_at(40, 13.5)])
+    assert moved[0].x == pytest.approx(start.x)
+    assert moved[1].x == pytest.approx(end.x)
+
+
+def test_racetrack_is_pulled_back_just_out_of_the_ring() -> None:
+    # SA-6 5 NM past the enemy end: the track must back off to 20.5 NM from it.
+    start, end = pull_back_racetrack(point(0), point(12), [stop_ring_at(17, 13.5)])
+    assert 20.5 <= 17 - end.x / NM <= 21.0
+    assert (end.x - start.x) / NM == pytest.approx(12)  # same length
+
+
+def test_racetrack_with_nowhere_clear_takes_the_best_position() -> None:
+    # A ring too big to leave within the 50 NM limit: as far back as allowed.
+    start, end = pull_back_racetrack(point(0), point(12), [stop_ring_at(17, 100)])
+    assert end.x / NM == pytest.approx(12 - 50)
+    assert start.x / NM == pytest.approx(-50)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_tarcap_is_planned_outside_sam_cover(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool
+) -> None:
+    # Front line at 0, enemy airfield at 40 NM, SA-6 at 20 NM.
+    ring = stop_ring_at(20, 13.5)
+    airfield = SimpleNamespace(captured=Player.RED, position=point(40))
+    cache = SimpleNamespace(
+        operational_airfields=[airfield], closest_airfields=[airfield]
+    )
+    monkeypatch.setattr(
+        capbuilder.ObjectiveDistanceCache, "get_closest_airfields", lambda _: cache
+    )
+    monkeypatch.setattr(capbuilder, "sweep_stop_rings", lambda _: [ring])
+    target = SimpleNamespace(position=point(0))
+    builder = SimpleNamespace(
+        package=SimpleNamespace(target=target),
+        is_player=Player.BLUE,
+        doctrine=SimpleNamespace(
+            cap_min_track_length=nautical_miles(10),
+            cap_max_track_length=nautical_miles(20),
+            cap_min_distance_from_cp=nautical_miles(8),
+            cap_max_distance_from_cp=nautical_miles(12),
+        ),
+        coalition=SimpleNamespace(
+            game=SimpleNamespace(
+                settings=SimpleNamespace(
+                    plugins={"samleash": enabled}, tarcap_threat_buffer_min_distance=10
+                )
+            )
+        ),
+    )
+    start, end = capbuilder.CapBuilder.cap_racetrack_for_objective(
+        cast(Any, builder), cast(Any, target), barcap=False
+    )
+    clear = end.distance_to_point(ring.position) >= ring.radius.meters
+    assert clear is enabled
+    assert start.x < end.x

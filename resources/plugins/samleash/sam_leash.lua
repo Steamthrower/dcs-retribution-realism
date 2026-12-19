@@ -2,16 +2,18 @@
 -- SAM leash: keep AI fighters out of enemy SAM coverage.
 --
 -- Each live enemy air-defence site has a WEZ (its threat range) and a keep-out
--- line STANDOFF outside it. AI fighter flights (CAP, sweep; escorts are not leashed) stay
--- outside the keep-out line, except while friendly air-to-ground aircraft are
--- closer to that SAM than they are (covering the strikers). They are sent cold
+-- line STANDOFF outside it. AI fighter flights (CAP, sweep; escorts are not
+-- leashed, see the escort depth limit below) stay
+-- outside the keep-out line, except while friendly air-to-ground aircraft
+-- whose package is attacking that very SAM site are closer to it than they are
+-- (covering the strikers; strikers with another target do not count). They are sent cold
 -- (away from the SAM at max speed, ROE Weapon Hold, threat reaction "evade
 -- fire"; only the jet concerned, see below) when:
 --   * at a check (every CHECK_INTERVAL seconds) a jet is
 --     inside a keep-out line, or will be within PREDICT_SECONDS on its current
 --     path, low enough to be inside the site's altitude envelope, and no
---     strikers closer to that SAM (when the last closer striker is gone, a
---     flight inside is sent out); or
+--     strikers attacking that SAM closer to it (when the last closer one is
+--     gone, a flight inside is sent out); or
 --   * at once, when a tracked SAM fires a missile at the jet. Very
 --     long-range SAMs (the SA-5) are "shot only": they have no ring and only
 --     count when they fire.
@@ -35,8 +37,8 @@
 -- or a bandit) has its real path checked against every site; a keep-out line
 -- it will enter is added to its threats (new orders only if that moves the
 -- cold heading more than REPLAN_ANGLE), at most every EVASION_REPLAN_INTERVAL.
--- Order watchdog: a jet that keeps closing on its SAM without turning gets its
--- orders again; the second time its task is cleared first, the new route
+-- Order watchdog: a jet that keeps closing on any SAM threatening it (not only
+-- the one it was first sent away from) without turning gets its orders again; the second time its task is cleared first, the new route
 -- follows REBUILD_DELAY later (DCS can apply a clear after an order given in
 -- the same instant), and hasTask is checked straight away and VERIFY_DELAY
 -- later. Every order has a number, so a delayed rebuild for a replaced order
@@ -98,6 +100,28 @@
 -- bombers an escort protects flying into one), the flight instead holds there
 -- with its original ROE and a short engage range, and goes back to the job
 -- once the job is clear (or the job is over).
+--
+-- Escort depth limit (escortDepth): escorts fly DCS's own Escort task, into
+-- SAM cover with their package, and get none of the leash above. For each SAM
+-- whose altitude envelope an escort jet is in, its allowance is the deepest
+-- live, airborne striker of its own package (in that envelope) into the WEZ,
+-- plus escortDepth.TOLERANCE; with no live striker it is the keep-out line.
+-- It also looks escortDepth.PREDICT_SECONDS ahead along the jet's path (and
+-- the strikers' paths, so a package running in together is left alone).
+-- Too deep now or on course to be: one cold order away from every SAM over
+-- its limit (ESCORT LIMIT, trigger reactive or predicted; current height,
+-- short-way turn, weapons held, evade fire, no air-to-air), re-planned only
+-- if a new SAM moves the heading over REPLAN_ANGLE. Back to the escort task
+-- (lead) or the lead (wingman), original options restored, once
+-- escortDepth.RELEASE_MARGIN inside every allowance, not predicted over, and
+-- escortDepth.MIN_COLD seconds on (ESCORT RELEASE). Every jet is checked on
+-- its own, wingmen included, every check.
+-- A SAM missile fired at the jet: depth is still monitored every check. DCS
+-- evades it (its threat reaction outranks any route); a jet beyond its limit
+-- gets the one cold order even then, but nothing is re-planned, re-issued or
+-- released while it flies (ESCORT MONITOR). When the missile is gone the depth
+-- is reassessed at once (ESCORT EVASION OVER): still too deep, the cold order
+-- is given again from where the jet now is.
 --
 -- Data comes from the dcsRetribution table written by Retribution:
 --   dcsRetribution.BlueAA / RedAA      air-defence sites
@@ -173,6 +197,17 @@ local drag = {
     SPEED = 600 * NM / 3600,         -- m/s (600 kt)
     LOG_INTERVAL = 15,               -- seconds between DRAG progress lines
     ROE_OPEN_FIRE = 2,
+}
+-- Escort depth limit: escorts are not leashed (they follow their package into
+-- SAM cover), but never get more than TOLERANCE deeper into a SAM's WEZ than
+-- the deepest live striker of their own package.
+local escortDepth = {
+    TOLERANCE = 0.5 * NM,            -- may be this much deeper than the deepest striker
+    PREDICT_SECONDS = 10,            -- also act if on course to be too deep this soon
+    RELEASE_MARGIN = 3 * NM,         -- handed back once this far back inside the allowance
+    MIN_COLD = 15,                   -- and turned away at least this many seconds
+    SPEED = 450 * NM / 3600,         -- m/s (450 kt) on the cold leg
+    NO_STRIKERS_LOG_RANGE = 5 * NM,  -- "no strikers" is logged once within this of a keep-out line
 }
 diag.DAMAGE_THRESHOLD = 0.99          -- health fraction below which a jet counts as damaged
 diag.DIVE_SINK = 6000 * FEET / 60     -- m/s: sink rate that counts as a dive (6,000 ft/min)
@@ -495,6 +530,8 @@ local function addFlights(entries)
                 route = findOriginalRoute(entry.dcsGroupName),
                 escortedGroupId = tonumber(entry.escortedGroupId),
                 escortedGroupName = nil,
+                packageStrikers = type(entry.packageStrikers) == "table" and entry.packageStrikers or {},
+                depthOnly = entry.flightType == "Escort",
                 seen = false,
                 leadName = nil,
                 jets = {},          -- unit name -> per-jet leash state
@@ -2077,8 +2114,9 @@ checkEvasion = function(c, now)
     return jet.orderSeq ~= seq
 end
 
--- Cold-order compliance: a jet that keeps closing on its SAM over
--- WATCHDOG_CHECKS checks without turning meaningfully (heading error still
+-- Cold-order compliance: a jet that keeps closing on a SAM threatening it (the
+-- one it was sent away from, any other noted since, or any whose keep-out line
+-- it is in or heading into) over WATCHDOG_CHECKS checks without turning meaningfully (heading error still
 -- above COLD_ANGLE and shrinking less than WATCHDOG_PROGRESS) is given its
 -- orders again; the second time its task is cleared first. A slow but real
 -- turn keeps shrinking the error and is left alone.
@@ -2111,10 +2149,11 @@ local function checkWatchdog(c, now)
         return
     end
     local track = math.atan2(v.z, v.x)
-    local sample = {
-        d = horizontalDistance(p.x, p.z, site.x, site.z),
-        err = angleDiff(track, jet.coldHeading),
-    }
+    local sample = { d = {}, err = angleDiff(track, jet.coldHeading) }
+    for _, s in ipairs(c.siteList) do
+        sample.d[s] = horizontalDistance(p.x, p.z, s.x, s.z)
+    end
+    sample.d[site] = horizontalDistance(p.x, p.z, site.x, site.z)
     jet.samples = jet.samples or {}
     jet.samples[#jet.samples + 1] = sample
     while #jet.samples > WATCHDOG_CHECKS + 1 do
@@ -2126,15 +2165,36 @@ local function checkWatchdog(c, now)
     if now < (jet.watchdogQuietUntil or 0) then
         return
     end
-    for i = 2, #jet.samples do
-        if jet.samples[i].d >= jet.samples[i - 1].d then
-            return -- not closing every check
-        end
-    end
     local first = jet.samples[1]
     if sample.err <= COLD_ANGLE or first.err - sample.err >= WATCHDOG_PROGRESS then
         return -- nearly cold, or turning towards it
     end
+    -- Every SAM that matters now; of those it closed on at every check, the one
+    -- whose keep-out line it is deepest in (or nearest to).
+    local _, _, watched = predictedThreats(c.siteList, c.units)
+    for s, _ in pairs(activeThreats(jet, now, c.units)) do
+        watched[s] = true
+    end
+    watched[site] = true
+    local worst, worstGap = nil, nil
+    for s, _ in pairs(watched) do
+        local closing = true
+        for i = 2, #jet.samples do
+            local d, before = jet.samples[i].d[s], jet.samples[i - 1].d[s]
+            if not d or not before or d >= before then
+                closing = false
+                break
+            end
+        end
+        if closing and (worstGap == nil or sample.d[s] - s.hardRadius < worstGap) then
+            worst, worstGap = s, sample.d[s] - s.hardRadius
+        end
+    end
+    if not worst then
+        return -- not closing on any of them
+    end
+    site = worst
+    noteThreat(jet, site, now, false)
     local stage = math.min((jet.watchdogStage or 0) + 1, 2)
     jet.watchdogStage = stage
     local under = lowEnough(site, p.y) and "under" or "above"
@@ -2144,7 +2204,7 @@ local function checkWatchdog(c, now)
             .. "%s from site, closing %s in %ds, alt %s above site (ceiling %s, %s), "
             .. "%ds since BUGOUT, %ds since latest order (%s), stage %d%s",
         headingDegrees(track), headingDegrees(jet.coldHeading), math.floor(sample.err + 0.5),
-        math.floor(first.err + 0.5), nm(sample.d), nm(first.d - sample.d),
+        math.floor(first.err + 0.5), nm(sample.d[site]), nm(first.d[site] - sample.d[site]),
         WATCHDOG_CHECKS * CHECK_INTERVAL, ft(p.y - site.ground), ceiling, under,
         math.floor(now - (jet.firstOrderedAt or jet.orderedAt)), math.floor(now - jet.orderedAt),
         jet.lastEvent or "?", stage, stage == 2 and " (task cleared)" or "")
@@ -2260,13 +2320,13 @@ end
 -- Covering strikers
 -------------------------------------------------------------------------------
 
--- True when a friendly air-to-ground aircraft (alive, airborne) is closer to the
--- site than the jet.
+-- True when a friendly air-to-ground aircraft (alive, airborne) attacking this
+-- very site (its package's target) is closer to it than the jet.
 local function strikersCloser(flight, site, unit)
     local q = unit:getPoint()
     local own = horizontalDistance(q.x, q.z, site.x, site.z)
     for _, striker in ipairs(strikers) do
-        if striker.coalition == flight.coalition then
+        if striker.coalition == flight.coalition and striker.targets[site.groupName] then
             local group = liveGroup(striker.name)
             for _, s in ipairs(group and group:getUnits() or {}) do
                 local okAir, airborne = pcall(function() return s:isExist() and s:inAir() end)
@@ -2300,12 +2360,12 @@ local function sitesToPushOutOf(c)
         if covering and inside and not jet.supporting[site] then
             jet.supporting[site] = true
             log("SUPPORT|flight=" .. describe(c) .. "|site=" .. site.name
-                .. "|reason=strikers closer to the SAM, free to fight inside the WEZ")
+                .. "|reason=strikers attacking this SAM are closer to it, free to fight inside the WEZ")
         elseif jet.supporting[site] and not covering then
             jet.supporting[site] = nil
             if inside then
                 log("SUPPORT END|flight=" .. describe(c) .. "|site=" .. site.name
-                    .. "|reason=no strikers closer to the SAM any more")
+                    .. "|reason=no strikers attacking this SAM closer to it any more")
             end
         elseif jet.supporting[site] and not inside then
             jet.supporting[site] = nil
@@ -2851,6 +2911,339 @@ function drag.check(flight, group, lead)
     end
 end
 
+-------------------------------------------------------------------------------
+-- Escort depth limit
+-------------------------------------------------------------------------------
+
+-- How far the point is inside the site's WEZ (0 outside it).
+function escortDepth.penetration(site, q)
+    return math.max(0, site.wez - horizontalDistance(q.x, q.z, site.x, site.z))
+end
+
+-- Deepest point inside the site's WEZ on the straight path flown over the
+-- next PREDICT_SECONDS (0 if it stays outside).
+function escortDepth.predicted(site, q, v)
+    local t = escortDepth.PREDICT_SECONDS
+    local d = segmentDistance(q.x, q.z, q.x + v.x * t, q.z + v.z * t, site.x, site.z)
+    return math.max(0, site.wez - d)
+end
+
+-- In the site's altitude envelope now or at the end of the look-ahead.
+function escortDepth.inEnvelope(site, q, v)
+    return lowEnough(site, q.y) or lowEnough(site, q.y + v.y * escortDepth.PREDICT_SECONDS)
+end
+
+-- The deepest live, airborne striker of the escort's package in the site's
+-- envelope: its penetration now and name, and the deepest any striker will be
+-- within the look-ahead. nil when the package has no live striker in the air.
+function escortDepth.deepestStriker(flight, site)
+    local best, bestName, bestPredicted, any = nil, nil, 0, false
+    for _, groupName in ipairs(flight.packageStrikers) do
+        local group = liveGroup(groupName)
+        for _, s in ipairs(group and group:getUnits() or {}) do
+            local okAir, airborne = pcall(function() return s:isExist() and s:inAir() end)
+            if okAir and airborne then
+                any = true
+                local r, w = s:getPoint(), s:getVelocity()
+                local inside = escortDepth.inEnvelope(site, r, w)
+                local depth = inside and escortDepth.penetration(site, r) or 0
+                if best == nil or depth > best then
+                    best, bestName = depth, s:getName()
+                end
+                if inside then
+                    bestPredicted = math.max(bestPredicted, escortDepth.predicted(site, r, w))
+                end
+            end
+        end
+    end
+    if not any then
+        return nil
+    end
+    return best, bestName, bestPredicted
+end
+
+-- Per site whose altitude envelope the jet is in (now or within the
+-- look-ahead): the escort's depth now and predicted, the allowance now and
+-- predicted (the strikers move on too), and the striker that sets it.
+function escortDepth.measure(flight, unit, siteList)
+    local q, v = unit:getPoint(), unit:getVelocity()
+    local list = {}
+    for _, site in ipairs(siteList) do
+        if escortDepth.inEnvelope(site, q, v) then
+            local own = site.wez - horizontalDistance(q.x, q.z, site.x, site.z)
+            local strikerDepth, strikerName, strikerPredicted = escortDepth.deepestStriker(flight, site)
+            local allowance, predAllowance
+            if strikerDepth then
+                allowance = strikerDepth + escortDepth.TOLERANCE
+                predAllowance = math.max(strikerDepth, strikerPredicted) + escortDepth.TOLERANCE
+            else
+                -- No striker left: the normal leash limit, the keep-out line.
+                allowance = -STANDOFF
+                predAllowance = -STANDOFF
+            end
+            local predOwn = math.max(own, site.wez - segmentDistance(q.x, q.z,
+                q.x + v.x * escortDepth.PREDICT_SECONDS, q.z + v.z * escortDepth.PREDICT_SECONDS,
+                site.x, site.z))
+            local m = {
+                site = site, own = own, allowance = allowance,
+                predOwn = predOwn, predAllowance = predAllowance,
+                strikerDepth = strikerDepth, strikerName = strikerName,
+            }
+            m.reactive = own > allowance
+            m.predictive = not m.reactive and predOwn > predAllowance
+            m.excess = math.max(own - allowance, predOwn - predAllowance)
+            list[#list + 1] = m
+        end
+    end
+    return list
+end
+
+function escortDepth.jet(flight, name)
+    flight.escortJets = flight.escortJets or {}
+    local jet = flight.escortJets[name]
+    if not jet then
+        jet = {
+            name = name, limited = false, since = 0, heading = nil, threats = {}, missiles = {},
+            evading = false,
+        }
+        flight.escortJets[name] = jet
+    end
+    return jet
+end
+
+function escortDepth.text(flight, unit, m, evading)
+    local striker = m.strikerDepth
+        and (m.strikerName .. " " .. nm(m.strikerDepth) .. " in")
+        or "none alive"
+    local trigger = m.reactive and "reactive" or (m.predictive and "predicted" or "none")
+    return "flight=" .. flight.name .. " (Escort)|unit=" .. unit:getName()
+        .. "|site=" .. m.site.name
+        .. "|reason=escorting " .. tostring(flight.escortedGroupName or "?")
+        .. ", deepest striker " .. striker
+        .. ", escort " .. nm(math.max(0, m.own)) .. " in (" .. nm(m.own) .. " from the WEZ edge)"
+        .. ", allowed " .. nm(m.allowance)
+        .. ", in " .. escortDepth.PREDICT_SECONDS .. "s escort " .. nm(math.max(0, m.predOwn))
+        .. " in, allowed " .. nm(m.predAllowance)
+        .. ", trigger " .. trigger
+        .. ", missile evasion " .. (evading and "active" or "not active")
+end
+
+-- Turn the jet cold from every site in its threats: current height (or the
+-- height needed to clear the ground and overfly rings on the way), turning
+-- the short way, weapons held, evade fire, no air-to-air, radar as it was.
+-- DCS's own threat reaction still outranks the route while it evades.
+function escortDepth.order(flight, controller, unit, jet, siteList)
+    local p, v = unit:getPoint(), unit:getVelocity()
+    local heading = awayHeading(jet.threats, p, v)
+    local planned, x, z, floor = planEgress(jet.threats, p, v, heading, siteList)
+    local altitude = math.max(p.y, highestGround(p.x, p.z, x, z) + EGRESS_CLEARANCE, floor or 0)
+    local hold = {
+        {
+            number = 1, auto = false, enabled = true, id = "Orbit",
+            params = { pattern = "Circle", altitude = altitude, speed = escortDepth.SPEED },
+        },
+    }
+    local points = { routePoint(p.x, p.z, altitude, escortDepth.SPEED) }
+    local lx, lz = leadInPoint(p, v, x, z)
+    if lx then
+        points[#points + 1] = routePoint(lx, lz, altitude, escortDepth.SPEED)
+    end
+    points[#points + 1] = routePoint(x, z, altitude, escortDepth.SPEED, hold)
+    controller:setTask(missionTask(points))
+    controller:setOption(AI.Option.Air.id.ROE, ROE_WEAPON_HOLD)
+    controller:setOption(REACTION_ON_THREAT, REACTION_EVADE_FIRE)
+    controller:setOption(PROHIBIT_AA, true)
+    controller:setOption(RADAR_USING, flight.radar)
+    jet.heading = planned
+    return planned
+end
+
+-- Give the jet back to its escort task: the lead gets the escort task rebuilt
+-- from the mission route, a wingman rejoins its lead; original options back.
+function escortDepth.handBack(flight, group, lead, unit, siteList)
+    local controller
+    local what
+    if unit:getName() == lead:getName() then
+        controller = group:getController()
+        local task = resumeTask(flight, unit:getPoint(), siteList)
+        if task then
+            controller:setTask(task)
+            what = "escort task restored"
+        else
+            controller:resetTask()
+            what = "task cleared (no route)"
+        end
+    else
+        controller = unit:getController()
+        controller:resetTask()
+        what = "rejoining the lead"
+    end
+    restoreOptions(flight, controller)
+    return what
+end
+
+function escortDepth.checkJet(flight, group, lead, unit, siteList, now)
+    local jet = escortDepth.jet(flight, unit:getName())
+    local isLead = unit:getName() == lead:getName()
+    -- Monitoring: every check, missile or not.
+    local list = escortDepth.measure(flight, unit, siteList)
+    for _, m in ipairs(list) do
+        -- Logged once, when it starts to matter (near a keep-out line).
+        if m.strikerDepth == nil and not flight.noStrikersLogged
+            and m.own > -(STANDOFF + escortDepth.NO_STRIKERS_LOG_RANGE) then
+            flight.noStrikersLogged = true
+            log("ESCORT NO STRIKERS|flight=" .. flight.name .. " (Escort)|unit=" .. unit:getName()
+                .. "|site=" .. m.site.name .. "|reason=no live striker of the package in the air ("
+                .. #flight.packageStrikers .. " striker groups), held to the keep-out line")
+        end
+    end
+    local over, worst = {}, nil
+    for _, m in ipairs(list) do
+        if m.reactive or m.predictive then
+            over[#over + 1] = m
+            if worst == nil or m.excess > worst.excess then
+                worst = m
+            end
+        end
+    end
+    local evading = missileInFlight(jet)
+    local controller = isLead and group:getController() or unit:getController()
+    if not controller then
+        return
+    end
+
+    -- Missile evasion just ended: reassess at once.
+    if jet.evading and not evading then
+        jet.evading = false
+        if worst == nil then
+            log("ESCORT EVASION OVER|flight=" .. flight.name .. " (Escort)|unit=" .. unit:getName()
+                .. "|reason=SAM missile gone, within its depth limit for every SAM"
+                .. (jet.limited and ", still turned away until clear" or ", escort task kept"))
+        elseif jet.limited then
+            for _, m in ipairs(over) do
+                jet.threats[m.site] = jet.threats[m.site] or { at = now }
+            end
+            local planned = escortDepth.order(flight, controller, unit, jet, siteList)
+            jet.since = now
+            log("ESCORT EVASION OVER|" .. escortDepth.text(flight, unit, worst, false)
+                .. ", SAM missile gone, still beyond its limit: turn-away resumed, cold heading "
+                .. headingDegrees(planned))
+            return
+        else
+            log("ESCORT EVASION OVER|" .. escortDepth.text(flight, unit, worst, false)
+                .. ", SAM missile gone, beyond its limit: turning away")
+        end
+    end
+    jet.evading = evading
+
+    if not jet.limited then
+        if worst == nil then
+            return
+        end
+        -- One order, also during a missile: DCS's evasion outranks the route,
+        -- and the route takes the jet out once the evasion is over.
+        jet.threats = {}
+        for _, m in ipairs(over) do
+            jet.threats[m.site] = { at = now }
+        end
+        local planned = escortDepth.order(flight, controller, unit, jet, siteList)
+        jet.limited, jet.since = true, now
+        log("ESCORT LIMIT|" .. escortDepth.text(flight, unit, worst, evading)
+            .. ", turned cold heading " .. headingDegrees(planned)
+            .. (#over > 1 and (" from " .. #over .. " SAMs") or "") .. ", weapons held"
+            .. (evading and ", single order: DCS evasion keeps priority, no more commands until the missile is gone" or ""))
+        return
+    end
+
+    if evading then
+        -- Turned away and evading: keep watching, give no new commands.
+        if worst then
+            log("ESCORT MONITOR|" .. escortDepth.text(flight, unit, worst, true)
+                .. ", still beyond its limit; no new command while DCS evades the missile")
+        end
+        return
+    end
+
+    -- Limited: re-plan only if a new site moves the cold heading a lot.
+    local added = false
+    for _, m in ipairs(over) do
+        if not jet.threats[m.site] then
+            jet.threats[m.site] = { at = now }
+            added = true
+        end
+    end
+    if added then
+        local p, v = unit:getPoint(), unit:getVelocity()
+        local heading = awayHeading(jet.threats, p, v)
+        if jet.heading == nil or angleDiff(heading, jet.heading) > REPLAN_ANGLE then
+            local planned = escortDepth.order(flight, controller, unit, jet, siteList)
+            log("ESCORT LIMIT REPLAN|" .. escortDepth.text(flight, unit, worst, false)
+                .. ", new cold heading " .. headingDegrees(planned))
+        end
+        return
+    end
+    if now - jet.since < escortDepth.MIN_COLD then
+        return
+    end
+    for _, m in ipairs(list) do
+        if m.own > m.allowance - escortDepth.RELEASE_MARGIN or m.predictive then
+            return
+        end
+    end
+    local what = escortDepth.handBack(flight, group, lead, unit, siteList)
+    jet.limited, jet.threats, jet.heading = false, {}, nil
+    log("ESCORT RELEASE|flight=" .. flight.name .. " (Escort)|unit=" .. unit:getName()
+        .. "|reason=" .. nm(escortDepth.RELEASE_MARGIN) .. " back inside the allowance for every SAM after "
+        .. math.floor(now - jet.since) .. "s, " .. what)
+end
+
+function escortDepth.check(flight, group, lead, siteList)
+    local now = timer.getTime()
+    flight.escortJets = flight.escortJets or {}
+    if flight.leadName and flight.leadName ~= lead:getName() then
+        -- New lead: every limited jet goes back to the escort task.
+        for _, unit in ipairs(liveUnits(group)) do
+            local jet = flight.escortJets[unit:getName()]
+            if jet and jet.limited then
+                escortDepth.handBack(flight, group, lead, unit, siteList)
+                log("ESCORT RELEASE|flight=" .. flight.name .. " (Escort)|unit=" .. unit:getName()
+                    .. "|reason=lead changed, back to the escort task")
+            end
+        end
+        flight.escortJets = {}
+    end
+    flight.leadName = lead:getName()
+    local live = {}
+    for _, unit in ipairs(liveUnits(group)) do
+        live[unit:getName()] = true
+        local okAir, airborne = pcall(function() return unit:inAir() end)
+        if okAir and airborne then
+            escortDepth.checkJet(flight, group, lead, unit, siteList, now)
+        end
+    end
+    for name, _ in pairs(flight.escortJets) do
+        if not live[name] then
+            flight.escortJets[name] = nil
+        end
+    end
+end
+
+-- A SAM fired at an escort jet: DCS evades it; the depth limit waits until
+-- the missile is gone.
+function escortDepth.onMissile(flight, unitName, site, weapon)
+    if flight.coalition == site.coalition then
+        return
+    end
+    local jet = escortDepth.jet(flight, unitName)
+    if weapon then
+        jet.missiles[#jet.missiles + 1] = weapon
+    end
+    local state = jet.limited and "already turned away" or "not turned away"
+    log("ESCORT MISSILE|flight=" .. flight.name .. " (Escort)|unit=" .. unitName .. "|site=" .. site.name
+        .. "|reason=SAM fired at this escort (" .. state .. "), DCS evades it; depth still monitored, "
+        .. "a jet beyond its limit gets one turn-away order, nothing repeated until the missile is gone")
+end
+
 local function checkFlight(flight)
     local group = liveGroup(flight.name)
     if not group then
@@ -2866,6 +3259,10 @@ local function checkFlight(flight)
     end
 
     local siteList = enemySites(flight)
+    if flight.depthOnly then
+        escortDepth.check(flight, group, lead, siteList)
+        return true
+    end
     if flight.leadName and flight.leadName ~= lead:getName() then
         handBack(flight, group, lead, siteList)
     end
@@ -3033,7 +3430,7 @@ local function onAirShot(shooter, weapon, attempt)
     end
     local targetGroup = groupNameOf(target)
     local flight = targetGroup and flightForGroup(targetGroup)
-    if not flight then
+    if not flight or flight.depthOnly then
         return -- not one of the leashed flights
     end
     local okSide, side = pcall(function() return shooter:getCoalition() end)
@@ -3086,14 +3483,18 @@ local function onShot(event)
         local flight = targetGroup and flightForGroup(targetGroup)
         local okName, unitName = pcall(function() return target:getName() end)
         if flight and okName then
-            shotBugOut(flight, unitName, site, weapon)
+            if flight.depthOnly then
+                escortDepth.onMissile(flight, unitName, site, weapon)
+            else
+                shotBugOut(flight, unitName, site, weapon)
+            end
         end
         return
     end
     -- No target reported: every enemy jet inside this site's envelope goes.
     for _, flight in ipairs(flights) do
         local group = liveGroup(flight.name)
-        if group and flight.coalition ~= site.coalition then
+        if group and flight.coalition ~= site.coalition and not flight.depthOnly then
             for _, unit in ipairs(liveUnits(group)) do
                 local p = unit:getPoint()
                 if horizontalDistance(p.x, p.z, site.x, site.z) < site.wez and lowEnough(site, p.y) then
@@ -3137,7 +3538,11 @@ local function init()
     for _, entry in ipairs(type(data.SamLeashStrikers) == "table" and data.SamLeashStrikers or {}) do
         local coalitionId = COALITION_IDS[entry.coalition]
         if coalitionId and entry.groupName then
-            strikers[#strikers + 1] = { name = entry.groupName, coalition = coalitionId }
+            local targets = {} -- DCS group names of the site its package attacks
+            for _, name in ipairs(type(entry.targetGroups) == "table" and entry.targetGroups or {}) do
+                targets[name] = true
+            end
+            strikers[#strikers + 1] = { name = entry.groupName, coalition = coalitionId, targets = targets }
         end
     end
     drag.findGci()
@@ -3149,7 +3554,14 @@ local function init()
             events[#events + 1] = entry[2]
         end
     end
-    log("LOADED|sites=" .. #sites .. "|flights=" .. #flights .. "|strikers=" .. #strikers
+    local escorts = 0
+    for _, flight in ipairs(flights) do
+        if flight.depthOnly then
+            escorts = escorts + 1
+        end
+    end
+    log("LOADED|sites=" .. #sites .. "|flights=" .. #flights .. "|escorts=" .. escorts
+        .. "|strikers=" .. #strikers
         .. "|coldRouteEngage=" .. tostring(coldRouteEngage)
         .. "|events=" .. (#events > 0 and table.concat(events, ",") or "none"))
     return true

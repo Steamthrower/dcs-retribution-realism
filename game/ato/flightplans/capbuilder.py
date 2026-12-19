@@ -10,7 +10,9 @@ from shapely.geometry import Point as ShapelyPoint
 from game.samleash import (
     distance_outside_rings,
     enemy_leash_rings,
+    pull_back_racetrack,
     sam_leash_enabled,
+    sweep_stop_rings,
 )
 from game.utils import Distance, Heading, meters, nautical_miles
 from .flightplan import FlightPlan
@@ -124,4 +126,10 @@ class CapBuilder(IBuilder[FlightPlanT, LayoutT], ABC):
             int(max_track_length.meters),
         )
         start = end.point_from_heading(heading.opposite.degrees, track_length)
+        if not barcap and sam_leash_enabled(self.coalition.game.settings):
+            # Out of medium and long-range SAM cover where possible, otherwise the
+            # flight's job pulls it into rings the mission script sends it out of.
+            start, end = pull_back_racetrack(
+                start, end, sweep_stop_rings(self.coalition)
+            )
         return start, end

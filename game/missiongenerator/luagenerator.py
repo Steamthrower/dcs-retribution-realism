@@ -28,10 +28,12 @@ from game.theater.theatergroup import TheaterGroup
 from game.utils import Distance, escape_string_for_lua
 from .missiondata import MissionData
 from .samleashdata import (
+    DEPTH_LIMITED_FLIGHT_TYPES,
     LEASHED_FLIGHT_TYPES,
     STRIKER_FLIGHT_TYPES,
     leash_flight_info,
     radar_unit_names,
+    target_group_names,
 )
 
 if TYPE_CHECKING:
@@ -359,7 +361,10 @@ class LuaGenerator:
 
         flights_object = lua_data.add_item("SamLeashFlights")
         for flight in self.mission_data.flights:
-            if flight.flight_type not in LEASHED_FLIGHT_TYPES:
+            if (
+                flight.flight_type not in LEASHED_FLIGHT_TYPES
+                and flight.flight_type not in DEPTH_LIMITED_FLIGHT_TYPES
+            ):
                 continue
             if flight.client_units or flight.aircraft_type.helicopter:
                 continue
@@ -377,13 +382,26 @@ class LuaGenerator:
             flight_item.add_key_value("resumeMode", info.resume_mode)
             flight_item.add_key_value("resumeIndex", str(info.resume_index))
             if flight.flight_type is FlightType.ESCORT:
-                # The escort holds outside SAM cover while this group is inside it.
+                # The group the escort task protects, for the logs.
                 primary = flight.package.primary_flight
                 if primary is not None and primary.group_id > 0:
                     flight_item.add_key_value("escortedGroupId", str(primary.group_id))
+            if flight.flight_type in DEPTH_LIMITED_FLIGHT_TYPES:
+                # The package's strikers: how deep they are into a SAM's ring
+                # sets how deep the escort may go.
+                flight_item.add_data_array(
+                    "packageStrikers",
+                    [
+                        other.group_name
+                        for other in self.mission_data.flights
+                        if other.package is flight.package
+                        and other.flight_type in STRIKER_FLIGHT_TYPES
+                        and other.group_name
+                    ],
+                )
 
         # Air-to-ground flights (AI and players) the fighters may cover inside
-        # SAM rings.
+        # the rings of the site their package attacks, and only those.
         strikers_object = lua_data.add_item("SamLeashStrikers")
         for flight in self.mission_data.flights:
             if flight.flight_type not in STRIKER_FLIGHT_TYPES or not flight.group_name:
@@ -391,6 +409,9 @@ class LuaGenerator:
             striker_item = strikers_object.add_item()
             striker_item.add_key_value("groupName", flight.group_name)
             striker_item.add_key_value("coalition", coalition_name(flight.friendly))
+            striker_item.add_data_array(
+                "targetGroups", target_group_names(flight.package.target)
+            )
 
     def inject_lua_trigger(self, contents: str, comment: str) -> None:
         trigger = TriggerStart(comment=comment)

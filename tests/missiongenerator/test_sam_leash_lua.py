@@ -175,6 +175,9 @@ def _world(
     patrol_end_eta: float = 5000,
     mode: str = "station",
     strikers: tuple[tuple[str, float, bool], ...] = (),
+    flight_type: str = "BARCAP",
+    package_strikers: tuple[str, ...] = (),
+    striker_targets: tuple[str, ...] | None = None,
 ) -> Any:
     """sites: (name, x in NM, threat range in NM, missile ceiling in metres),
     optionally followed by z in NM and shot-only (True for an SA-5-type site).
@@ -182,7 +185,14 @@ def _world(
     The flight's racetrack runs from station_nm to station_nm + 10 (waypoints 3
     and 4); in "escort" mode it escorts "Bomber 1" (group id 77) instead.
     strikers: friendly air-to-ground groups (name, x in NM, airborne).
+    flight_type "Escort" makes CAP 1 a depth-limited escort whose package
+    strikers are package_strikers.
+    striker_targets: names of the sites the strikers attack (default: all).
     """
+    if striker_targets is None:
+        striker_targets = tuple(site[0] for site in sites)
+    targets = ", ".join(f'"{n} group"' for n in striker_targets)
+    package = ", ".join(f'"{n}"' for n in package_strikers)
     # DCS runs Lua 5.1.
     lupa = pytest.importorskip("lupa.lua51")
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
@@ -224,11 +234,11 @@ def _world(
             RedAA = {{ {", ".join(entries)} }},
             BlueAA = {{}},
             SamLeashSettings = {{ marginMeters = "{5 * NM}" }},
-            SamLeashStrikers = {{ {", ".join(f'{{ groupName = "{n}", coalition = "blue" }}' for n, _, _ in strikers)} }},
+            SamLeashStrikers = {{ {", ".join(f'{{ groupName = "{n}", coalition = "blue", targetGroups = {{ {targets} }} }}' for n, _, _ in strikers)} }},
             SamLeashFlights = {{
-                {{ dcsGroupName = "CAP 1", coalition = "blue", flightType = "BARCAP",
+                {{ dcsGroupName = "CAP 1", coalition = "blue", flightType = "{flight_type}",
                    roe = "2", resumeMode = "{mode}", resumeIndex = "3",
-                   escortedGroupId = "77" }},
+                   escortedGroupId = "77", packageStrikers = {{ {package} }} }},
             }},
         }}
         makeGroup("CAP 1", {{ makeUnit({{ name = "CAP 1-1" }}) }})
@@ -1049,6 +1059,28 @@ def test_fighter_covering_closer_strikers_stays_inside_the_wez() -> None:
     assert any("SUPPORT|flight=CAP 1" in line for line in _logs(lua))
 
 
+def test_strikers_attacking_something_else_give_no_cover() -> None:
+    # Closer to the SAM, but their package's target is another site (or none).
+    for targets in ((), ("SA-2",)):
+        lua = _world([SA6], strikers=(("SEAD 1", 4.0, True),), striker_targets=targets)
+        _place(lua, 6)
+        _tick(lua, 10)
+        assert _bugged_out(lua)
+        assert not any("SUPPORT|" in line for line in _logs(lua))
+
+
+def test_cover_is_only_for_the_sam_under_attack() -> None:
+    # Inside both rings, strikers closer to both but attacking only the SA-6.
+    sa2 = ("SA-2", -10.0, 23.0, 25000.0)
+    lua = _world(
+        [SA6, sa2], strikers=(("SEAD 1", 4.0, True),), striker_targets=("SA-6",)
+    )
+    _place(lua, 6)
+    _tick(lua, 10)
+    assert any("SUPPORT|flight=CAP 1" in l and "site=SA-6" in l for l in _logs(lua))
+    assert any("BUGOUT|flight=CAP 1" in l and "site=SA-2" in l for l in _logs(lua))
+
+
 def test_covering_fighter_still_goes_cold_when_fired_on() -> None:
     lua = _world([SA6], strikers=(("SEAD 1", 4.0, True),))
     _place(lua, 6)
@@ -1585,6 +1617,33 @@ def test_watchdog_reissues_when_closing_and_not_turning() -> None:
     ):
         assert text in line
     assert _task_count(lua) == 2
+
+
+def test_watchdog_acts_on_another_sam_than_the_first() -> None:
+    # Sent away from the SA-6, then flies sideways: further from the SA-6 at
+    # every check, but ever closer to the SA-2.
+    sa2 = ("SA-2", -12.0, 20.0, 25000.0, 15.0)
+    lua = _world([SA6, sa2])
+    _place(lua, 8)
+    _tick(lua, 10)
+    assert any("BUGOUT|" in l and "site=SA-6" in l for l in _logs(lua))
+    for i in range(4):
+        _place(lua, 8, vx=0, z_nm=1.0 + i, vz=300)
+        _tick(lua, 15 + 5 * i)
+    lines = _reissues(lua)
+    assert len(lines) == 1
+    assert "site=SA-2" in lines[0]
+    assert "not following cold order" in lines[0]
+
+
+def test_watchdog_quiet_when_off_heading_but_closing_on_nothing() -> None:
+    lua = _world([SA6])
+    _place(lua, 8)
+    _tick(lua, 10)
+    for i in range(6):
+        _place(lua, 8, vx=0, z_nm=1.0 + i, vz=300)
+        _tick(lua, 15 + 5 * i)
+    assert _reissues(lua) == []
 
 
 def test_watchdog_leaves_a_slow_turn_alone() -> None:
@@ -2605,3 +2664,251 @@ def test_no_new_drag_for_30s_after_one_fails() -> None:
     _tick(lua, 50)
     assert _tactic(lua) == "DRAG"
     assert sum("DRAG START" in l for l in _logs(lua)) == 2
+
+
+# Escort depth limit ----------------------------------------------------------
+# SA-6 at x = 0, WEZ 13 NM, ceiling 14,000 m. Strikers fly at 3,000 m on the
+# x axis; the escort is CAP 1 at 6,000 m.
+
+
+def _escort_world(
+    strikers: tuple[tuple[str, float, bool], ...] = (("Strike 1", 14.0, True),),
+    sites: list[tuple[Any, ...]] | None = None,
+) -> Any:
+    return _world(
+        sites or [SA6],
+        mode="escort",
+        strikers=strikers,
+        flight_type="Escort",
+        package_strikers=tuple(name for name, _, _ in strikers),
+    )
+
+
+def _limited(lua: Any) -> bool:
+    return any("ESCORT LIMIT|" in line for line in _logs(lua))
+
+
+def _striker_moving(lua: Any, name: str, vx: float) -> None:
+    lua.execute(f'units["{name}"].v = {{ x = {vx}, y = 0, z = 0 }}')
+
+
+def test_escort_is_loaded_but_not_leashed() -> None:
+    lua = _escort_world()
+    assert any("|escorts=1|" in line for line in _logs(lua))
+    _place(lua, 15, vx=0)  # inside the keep-out line, outside the WEZ
+    _tick(lua, 10)
+    assert _task_count(lua) == 0
+    assert not any("BUGOUT" in line for line in _logs(lua))
+
+
+def test_escort_follows_its_strikers_deep_into_the_wez() -> None:
+    lua = _escort_world((("SEAD 1", 7.0, True),))  # striker 6 NM in
+    _place(lua, 6.7, vx=0)  # 6.3 NM in: within 0.5 NM of the striker's depth
+    _tick(lua, 10)
+    assert _task_count(lua) == 0
+    assert not _limited(lua)
+
+
+def test_escort_and_strikers_running_in_together_are_left_alone() -> None:
+    lua = _escort_world((("SEAD 1", 7.0, True),))
+    _striker_moving(lua, "SEAD 1-1", -300)
+    _place(lua, 6.7)  # same speed in: both 1.6 NM deeper in 10 s
+    _tick(lua, 10)
+    assert _task_count(lua) == 0
+
+
+def test_escort_overshooting_a_stand_off_striker_is_turned_cold_once() -> None:
+    lua = _escort_world()  # striker 1 NM outside the WEZ: depth 0
+    _place(lua, 12.6, vx=0)  # 0.4 NM in: within the 0.5 NM tolerance
+    _tick(lua, 5)
+    assert _task_count(lua) == 0
+    _place(lua, 12.4, vx=0)  # 0.6 NM in
+    _tick(lua, 10)
+    assert _task_count(lua) == 1
+    assert _roe(lua) == 4
+    assert _reaction(lua) == 2
+    assert _route_alt(lua) == 6000  # current height, no dive
+    line = next(line for line in _logs(lua) if "ESCORT LIMIT|" in line)
+    assert "escorting Bomber 1" in line
+    assert "deepest striker Strike 1-1 0.0nm in" in line
+    assert "escort 0.6nm in" in line and "allowed 0.5nm" in line
+    assert "trigger reactive" in line and "missile evasion not active" in line
+    _place(lua, 12, vx=0)
+    _tick(lua, 15)
+    _tick(lua, 20)
+    assert _task_count(lua) == 1  # latched: no repeat orders
+
+
+def test_escort_on_course_to_overshoot_is_turned_before_it_does() -> None:
+    lua = _escort_world()
+    _place(lua, 14.2)  # 300 m/s in: 0.4 NM in after 10 s
+    _tick(lua, 5)
+    assert _task_count(lua) == 0
+    _place(lua, 14)  # 0.6 NM in after 10 s, still outside the WEZ now
+    _tick(lua, 10)
+    assert _task_count(lua) == 1
+    line = next(line for line in _logs(lua) if "ESCORT LIMIT|" in line)
+    assert "trigger predicted" in line and "in 10s escort 0.6nm in" in line
+
+
+def test_deepest_of_several_strikers_sets_the_allowance() -> None:
+    lua = _escort_world((("Strike 1", 14.0, True), ("Strike 2", 9.0, True)))
+    _place(lua, 8.7, vx=0)  # 4.3 NM in, Strike 2 is 4 NM in: allowed 4.5 NM
+    _tick(lua, 10)
+    assert _task_count(lua) == 0
+    _place(lua, 8.3, vx=0)  # 4.7 NM in
+    _tick(lua, 15)
+    assert _task_count(lua) == 1
+    assert any("deepest striker Strike 2-1 4.0nm in" in line for line in _logs(lua))
+
+
+def test_dead_striker_no_longer_lets_the_escort_in() -> None:
+    lua = _escort_world((("SEAD 1", 7.0, True),))
+    _place(lua, 6.7, vx=0)
+    _tick(lua, 10)
+    assert _task_count(lua) == 0
+    lua.execute('units["SEAD 1-1"].alive = false')
+    _tick(lua, 15)
+    assert _task_count(lua) == 1
+    logs = _logs(lua)
+    assert any("ESCORT NO STRIKERS|flight=CAP 1" in line for line in logs)
+    assert any("ESCORT LIMIT|" in line and "none alive" in line for line in logs)
+
+
+def test_escort_without_strikers_is_held_to_the_keep_out_line() -> None:
+    lua = _escort_world(strikers=())
+    _place(lua, 16.5, vx=0)
+    _tick(lua, 10)
+    assert _task_count(lua) == 0
+    _place(lua, 15.5, vx=0)  # inside the keep-out line (WEZ + 3 NM)
+    _tick(lua, 15)
+    assert _task_count(lua) == 1
+
+
+def test_escort_above_the_ceiling_is_not_limited() -> None:
+    lua = _escort_world()
+    _place(lua, 5, alt=16000)
+    _tick(lua, 10)
+    assert _task_count(lua) == 0
+
+
+def test_escort_release_waits_for_margin_and_time_then_restores_escort() -> None:
+    lua = _escort_world()
+    _place(lua, 12.4, vx=0)
+    _tick(lua, 10)
+    assert _task_count(lua) == 1
+    _place(lua, 13.5, vx=0)  # 0.5 NM outside: not yet 3 NM back inside the allowance
+    _tick(lua, 15)
+    _tick(lua, 30)
+    assert _task_count(lua) == 1
+    lua = _escort_world()
+    _place(lua, 12.4, vx=0)
+    _tick(lua, 10)
+    _place(lua, 16, vx=0)  # 3 NM outside = allowance - 3 NM, but only 10 s cold
+    _tick(lua, 20)
+    assert _task_count(lua) == 1
+    _tick(lua, 25)
+    assert _task_count(lua) == 2
+    task = lua.eval('lastTask("CAP 1")')
+    assert task.params.route.points[1].task.params.tasks[1].id == "Orbit"
+    assert _roe(lua) == 2
+    assert any(
+        "ESCORT RELEASE|flight=CAP 1" in line and "escort task restored" in line
+        for line in _logs(lua)
+    )
+
+
+def test_two_overlapping_sams_give_one_order_and_both_must_clear() -> None:
+    second = ("SA-6B", 0.0, 13.0, 14000.0, 20.0)
+    lua = _escort_world((("Strike 1", 40.0, True),), sites=[SA6, second])
+    _place(lua, 3, z_nm=10, vx=0)  # 10.4 NM from each: 2.6 NM in both
+    _tick(lua, 10)
+    assert _task_count(lua) == 1
+    assert any("from 2 SAMs" in line for line in _logs(lua))
+    _place(lua, 0, z_nm=33, vx=0)  # clear of the first, on the second's edge
+    _tick(lua, 30)
+    assert _task_count(lua) == 1
+    _place(lua, 0, z_nm=40, vx=0)
+    _tick(lua, 35)
+    assert _task_count(lua) == 2
+
+
+def test_sam_fired_at_another_aircraft_leaves_the_escort_alone() -> None:
+    lua = _escort_world()
+    _place(lua, 13.5, vx=0)
+    _tick(lua, 10)
+    _fire(lua, "SA-6 launcher", "Strike 1-1")
+    _fire(lua, "SA-6 launcher", None)  # no target reported
+    _tick(lua, 15)
+    assert _task_count(lua) == 0
+    assert not any("BUGOUT" in line or "ESCORT" in line for line in _logs(lua))
+
+
+def test_escort_beyond_its_limit_while_evading_gets_one_order_then_resumes() -> None:
+    lua = _escort_world()
+    _place(lua, 13.5, vx=0)
+    _tick(lua, 10)
+    _fire(lua, "SA-6 launcher", "CAP 1-1")
+    assert any("ESCORT MISSILE|flight=CAP 1" in line for line in _logs(lua))
+    _place(lua, 11, vx=0)  # 2 NM in while evading
+    _tick(lua, 15)
+    assert _task_count(lua) == 1  # one turn-away order; DCS still evades
+    limit = next(line for line in _logs(lua) if "ESCORT LIMIT|" in line)
+    assert "missile evasion active" in limit and "single order" in limit
+    _place(lua, 10, vx=0)  # evasion carries it deeper
+    _tick(lua, 20)
+    _tick(lua, 25)
+    assert _task_count(lua) == 1  # monitored, no new command
+    assert sum("ESCORT MONITOR|" in line for line in _logs(lua)) == 2
+    lua.execute("lastWeapon.alive = false")
+    _tick(lua, 30)
+    assert _task_count(lua) == 2  # missile gone, still too deep: turned again
+    assert any(
+        "ESCORT EVASION OVER|" in line and "turn-away resumed" in line
+        for line in _logs(lua)
+    )
+
+
+def test_no_release_while_a_missile_flies_then_reassessed() -> None:
+    lua = _escort_world()
+    _place(lua, 12.4, vx=0)
+    _tick(lua, 10)
+    assert _task_count(lua) == 1
+    _fire(lua, "SA-6 launcher", "CAP 1-1")
+    _place(lua, 17, vx=0)  # clear, but evading
+    _tick(lua, 30)
+    assert _task_count(lua) == 1
+    lua.execute("lastWeapon.alive = false")
+    _tick(lua, 35)
+    assert any(
+        "ESCORT EVASION OVER|" in line and "within its depth limit" in line
+        for line in _logs(lua)
+    )
+    assert _task_count(lua) == 2  # released straight after
+    assert any("ESCORT RELEASE|" in line for line in _logs(lua))
+
+
+def test_escort_wingman_is_turned_on_its_own_controller() -> None:
+    lua = _escort_world()
+    _place(lua, 14, vx=0)
+    _add_wingman(lua, 10)  # 3 NM in
+    _tick(lua, 10)
+    assert _task_count(lua) == 0
+    assert len(_unit_tasks(lua, "CAP 1-2")) == 1
+    assert _unit_option(lua, "CAP 1-2", 0) == 4
+    lua.execute('units["CAP 1-2"].p.x = ' + str(18 * NM))
+    _tick(lua, 30)
+    assert _unit_tasks(lua, "CAP 1-2")[-1] == "reset"
+    assert _unit_option(lua, "CAP 1-2", 0) == 2
+
+
+def test_escort_wingman_is_still_checked_while_its_lead_turns_away() -> None:
+    lua = _escort_world()
+    _place(lua, 12.4, vx=0)
+    _add_wingman(lua, 12.8)
+    _tick(lua, 10)
+    assert _task_count(lua) == 1  # the lead
+    assert len(_unit_tasks(lua, "CAP 1-2")) == 0
+    lua.execute('units["CAP 1-2"].p.x = ' + str(10 * NM))
+    _tick(lua, 15)
+    assert len(_unit_tasks(lua, "CAP 1-2")) == 1

@@ -10,9 +10,10 @@ from dcs.unitgroup import FlyingGroup
 
 from game.ato import FlightType
 from game.data.units import UnitClass
+from game.theater import MissionTarget, TheaterGroundObject
 from game.theater.theatergroup import TheaterGroup
 
-#: Flight types the script watches. Escorts are left out: they stay with their
+#: Flight types the script leashes. Escorts are left out: they stay with their
 #: package wherever it goes, SAM cover included, so the strikers are never left
 #: alone.
 LEASHED_FLIGHT_TYPES = frozenset(
@@ -24,9 +25,14 @@ LEASHED_FLIGHT_TYPES = frozenset(
     }
 )
 
-#: Air-to-ground flights. While one of these is closer to a SAM than a leashed
-#: fighter flight, that fighter may fight anywhere inside the SAM's ring to
-#: cover it.
+#: Flight types the script only depth-limits: they may follow their package's
+#: strikers into SAM cover, but never get more than a set distance deeper into a
+#: SAM's ring than the deepest of them.
+DEPTH_LIMITED_FLIGHT_TYPES = frozenset({FlightType.ESCORT})
+
+#: Air-to-ground flights. While one of these is attacking a SAM site (its
+#: package's target) and is closer to it than a leashed fighter flight, that
+#: fighter may fight anywhere inside that SAM's ring to cover it.
 STRIKER_FLIGHT_TYPES = frozenset(
     {
         FlightType.STRIKE,
@@ -76,6 +82,13 @@ def radar_unit_names(group: TheaterGroup) -> list[str]:
         if unit_type.unit_class in RADAR_UNIT_CLASSES:
             names.append(unit.unit_name)
     return names
+
+
+def target_group_names(target: MissionTarget) -> list[str]:
+    """DCS groups of the ground object a package attacks; none for other targets."""
+    if not isinstance(target, TheaterGroundObject):
+        return []
+    return [group.group_name for group in target.groups]
 
 
 def _task_ids(task: Task) -> set[str]:

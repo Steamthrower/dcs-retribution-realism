@@ -57,6 +57,26 @@ ENGAGE_RANGE_BUFFER = nautical_miles(5)
 #: Planning: commit ranges are never shortened below this.
 MIN_ENGAGE_RANGE = nautical_miles(10)
 
+#: Planning: only SAMs with a threat range over this stop a fighter sweep's leg
+#: (SA-2, SA-3, SA-6, SA-11, Hawk, SA-10...). Shorter-range sites (SA-8, SA-15,
+#: SA-9/13, Roland, guns, MANPADS) are flown over at sweep height.
+SWEEP_STOP_MIN_SITE_RANGE = nautical_miles(8)
+
+#: Planning: a sweep leg ends this far outside such a SAM's WEZ, just clear of
+#: the script's keep-out line (WEZ + 3 NM) and its 25 s look-ahead.
+SWEEP_STOP_MARGIN = nautical_miles(7)
+
+#: Planning: step used to walk a sweep leg looking for the first stop ring.
+SWEEP_STOP_STEP = nautical_miles(0.25)
+
+
+#: Planning: a TARCAP racetrack is pulled back towards its own side by at most
+#: this much to get out of SAM cover.
+TARCAP_MAX_PULL_BACK = nautical_miles(50)
+
+#: Planning: step used to pull a TARCAP racetrack back.
+TARCAP_PULL_BACK_STEP = nautical_miles(0.5)
+
 
 @dataclass(frozen=True)
 class LeashRing:
@@ -198,3 +218,88 @@ def escort_route(flight: Flight) -> list[Point]:
 def escort_engage_range(flight: Flight, default: Distance) -> Distance:
     """Escort commit range, measured from the escorted part of its route."""
     return engage_range_for_flight(flight, default, escort_route(flight))
+
+
+def sweep_stop_ring_for(position: Point, threat_range: Distance) -> Optional[LeashRing]:
+    """The ring a sweep leg stops at for one site, or None if it is flown over."""
+    if threat_range <= SWEEP_STOP_MIN_SITE_RANGE or is_shot_only_site(threat_range):
+        return None
+    return LeashRing(position, threat_range + SWEEP_STOP_MARGIN)
+
+
+def sweep_stop_rings(coalition: Coalition) -> list[LeashRing]:
+    """Rings around the opponent's live medium and long-range SAMs."""
+    enemy = coalition.opponent.player
+    theater = coalition.game.theater
+    rings = []
+    for cp in theater.control_points_for(enemy):
+        for ground_object in cp.ground_objects:
+            for group in ground_object.groups:
+                ring = sweep_stop_ring_for(
+                    ground_object.position, group.max_threat_range()
+                )
+                if ring is not None:
+                    rings.append(ring)
+    return rings
+
+
+def sweep_end_point(start: Point, target: Point, rings: Iterable[LeashRing]) -> Point:
+    """Where a sweep leg from start towards target stops.
+
+    The last point on the straight line before it enters any ring; the target
+    if it never does; start if start is already inside one.
+    """
+    ring_list = list(rings)
+
+    def inside(p: Point) -> bool:
+        return any(p.distance_to_point(r.position) < r.radius.meters for r in ring_list)
+
+    if inside(start):
+        return start
+    length = start.distance_to_point(target)
+    steps = max(1, int(length // SWEEP_STOP_STEP.meters))
+    last = start
+    for i in range(1, steps + 1):
+        fraction = i / steps
+        here = start.new_in_same_map(
+            start.x + (target.x - start.x) * fraction,
+            start.y + (target.y - start.y) * fraction,
+        )
+        if inside(here):
+            return last
+        last = here
+    return target
+
+
+def pull_back_racetrack(
+    start: Point, end: Point, rings: Iterable[LeashRing]
+) -> tuple[Point, Point]:
+    """Moves a racetrack away from the enemy until it is clear of every ring.
+
+    end is the end nearest the enemy, so the track slides from end towards
+    start, keeping its length and direction. If nowhere within
+    TARCAP_MAX_PULL_BACK is clear, the position furthest out of the rings is
+    used (the mission script then holds the flight at the edge).
+    """
+    ring_list = list(rings)
+    length = end.distance_to_point(start)
+    if not ring_list or length <= 0:
+        return start, end
+    back_x = (start.x - end.x) / length
+    back_y = (start.y - end.y) / length
+
+    def shifted(p: Point, metres: float) -> Point:
+        return p.new_in_same_map(p.x + back_x * metres, p.y + back_y * metres)
+
+    best = (start, end)
+    best_gap: Optional[Distance] = None
+    steps = int(TARCAP_MAX_PULL_BACK.meters // TARCAP_PULL_BACK_STEP.meters)
+    for i in range(steps + 1):
+        metres = i * TARCAP_PULL_BACK_STEP.meters
+        track = (shifted(start, metres), shifted(end, metres))
+        gap = distance_outside_rings(track, ring_list)
+        if gap is None or gap.meters >= 0:
+            return track
+        if best_gap is None or gap > best_gap:
+            best, best_gap = track, gap
+    return best
